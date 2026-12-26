@@ -8053,6 +8053,12 @@ async function loadShippingSettings() {
         initOrMoveAdminOriginMap(cfg.originLat ?? -6.3227, cfg.originLng ?? 107.3376);
     } catch (err) {
         console.error("Load shipping settings error:", err);
+        const statusEl = document.getElementById("shipping-settings-status");
+        if (statusEl) {
+            statusEl.hidden = false;
+            statusEl.className = "shipping-ops-status error";
+            statusEl.innerText = "Gagal memuat pengaturan pengiriman dari server.";
+        }
     }
 }
 
@@ -8069,8 +8075,19 @@ async function searchAdminOriginAreas(query) {
     try {
         const res = await fetch(`${API_BASE}/api/shipping/areas?q=${encodeURIComponent(query.trim())}`);
         const data = await res.json();
+        if (!res.ok || !data.success) {
+            const errMsg = (res.status === 402 || (data && data.errorCode === "insufficient_balance"))
+                ? "Saldo akun Biteship belum terisi / habis (HTTP 402). Silakan top up saldo di menu Tagihan Dashboard Biteship terlebih dahulu."
+                : ((data && data.message) || "Gagal memuat pencarian kecamatan dari Biteship.");
+            resultsEl.innerHTML = "";
+            const errDiv = document.createElement("div");
+            errDiv.className = "ship-area-option";
+            errDiv.innerText = errMsg;
+            resultsEl.appendChild(errDiv);
+            return;
+        }
         const areas = Array.isArray(data.areas) ? data.areas : [];
-        if (!res.ok || !data.success || areas.length === 0) {
+        if (areas.length === 0) {
             resultsEl.innerHTML = `<div class="ship-area-option">Wilayah tidak ditemukan.</div>`;
             return;
         }

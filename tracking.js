@@ -295,10 +295,26 @@ if (lookupForm) {
 if (copyWaybillBtn) {
     copyWaybillBtn.addEventListener("click", () => {
         if (!currentWaybillValue) return;
+        const markCopied = () => {
+            if (copyFeedbackEl) copyFeedbackEl.hidden = false;
+        };
+        const fallbackCopy = () => {
+            try {
+                const ta = document.createElement("textarea");
+                ta.value = currentWaybillValue;
+                ta.setAttribute("readonly", "");
+                ta.style.position = "fixed";
+                ta.style.opacity = "0";
+                document.body.appendChild(ta);
+                ta.select();
+                if (document.execCommand("copy")) markCopied();
+                document.body.removeChild(ta);
+            } catch (_e) {}
+        };
         if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-            navigator.clipboard.writeText(currentWaybillValue).then(() => {
-                if (copyFeedbackEl) copyFeedbackEl.hidden = false;
-            }).catch(() => {});
+            navigator.clipboard.writeText(currentWaybillValue).then(markCopied).catch(fallbackCopy);
+        } else {
+            fallbackCopy();
         }
     });
 }

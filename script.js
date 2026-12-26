@@ -1280,7 +1280,7 @@ function renderCourierRateCards(rates) {
     if (checkoutShippingErrorEl) {
         if (!firstSelectable) {
             checkoutShippingErrorEl.innerText = "Alamat tujuan ini belum terjangkau layanan Next Day 1 Hari (JNE YES) atau kurir Instan (GoSend / Grab) untuk varian Strawberry segar. Silakan cek titik pin lokasi atau pilih menu non-Strawberry.";
-        } else if (checkoutShippingErrorEl.innerText.includes("varian Strawberry segar") || checkoutShippingErrorEl.innerText.includes("Paxel Cold Storage")) {
+        } else if (checkoutShippingErrorEl.innerText.includes("varian Strawberry segar")) {
             checkoutShippingErrorEl.innerText = "";
         }
     }
