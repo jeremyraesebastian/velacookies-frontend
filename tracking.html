@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lacak Pesanan — VelaCookies</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="tracking.css?v=20261125b">
+</head>
+<body>
+    <header class="tracking-header">
+        <div class="tracking-header-inner">
+            <a href="index.html" class="tracking-brand">
+                <span class="tracking-brand-mark">V</span>
+                <div>
+                    <strong>VelaCookies</strong>
+                    <span>Pelacakan Pengiriman Resmi</span>
+                </div>
+            </a>
+            <a href="index.html" class="tracking-back-link">&larr; Kembali ke Etalase</a>
+        </div>
+    </header>
+
+    <main class="tracking-main">
+        <section class="tracking-card" id="tracking-lookup-card">
+            <div class="tracking-card-intro">
+                <h1>Lacak Status &amp; Peta Rute Paket</h1>
+                <p>Masukkan Kode Pesanan serta 4 digit terakhir nomor WhatsApp yang Anda gunakan saat checkout untuk melindungi privasi pengiriman Anda.</p>
+            </div>
+
+            <form id="tracking-lookup-form" class="tracking-form" novalidate>
+                <div class="tracking-input-group">
+                    <label for="tracking-order-input">Kode Pesanan</label>
+                    <input
+                        type="text"
+                        id="tracking-order-input"
+                        placeholder="Contoh: VC1-001"
+                        autocomplete="off"
+                        required
+                    >
+                </div>
+                <div class="tracking-input-group wa4">
+                    <label for="tracking-wa4-input">4 Digit Terakhir WA</label>
+                    <input
+                        type="text"
+                        id="tracking-wa4-input"
+                        inputmode="numeric"
+                        maxlength="4"
+                        placeholder="Contoh: 6789"
+                        autocomplete="off"
+                        required
+                    >
+                </div>
+                <button type="submit" id="tracking-submit-btn" class="tracking-primary-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    Lacak Paket
+                </button>
+            </form>
+
+            <div class="tracking-error-box" id="tracking-error-box" hidden></div>
+        </section>
+
+        <section id="tracking-result-section" class="tracking-result-section" hidden>
+            <div class="tracking-card">
+                <div class="tracking-result-head">
+                    <div>
+                        <span class="tracking-kicker">PESANAN TERVERIFIKASI</span>
+                        <h2 id="tracking-res-order-id">-</h2>
+                        <p class="tracking-sub" id="tracking-res-customer">-</p>
+                    </div>
+                    <div class="tracking-head-badges">
+                        <span class="tracking-status-pill" id="tracking-res-status-badge">-</span>
+                        <span class="tracking-cold-pill" id="tracking-res-cold-badge" hidden>Cold Storage / Ice Gel</span>
+                    </div>
+                </div>
+
+                <ol class="tracking-steps" id="tracking-progress-bar">
+                    <li class="tracking-step" id="tracking-step-1">
+                        <span class="step-dot">1</span>
+                        <div>
+                            <strong>Pembayaran Lunas</strong>
+                            <span>Masuk Batch PO</span>
+                        </div>
+                    </li>
+                    <li class="tracking-step" id="tracking-step-2">
+                        <span class="step-dot">2</span>
+                        <div>
+                            <strong>Resi Terbit &amp; Kemas</strong>
+                            <span>Hari Produksi PO</span>
+                        </div>
+                    </li>
+                    <li class="tracking-step" id="tracking-step-3">
+                        <span class="step-dot">3</span>
+                        <div>
+                            <strong>Dalam Perjalanan</strong>
+                            <span>Menuju Alamat Anda</span>
+                        </div>
+                    </li>
+                    <li class="tracking-step" id="tracking-step-4">
+                        <span class="step-dot">4</span>
+                        <div>
+                            <strong>Paket Tiba</strong>
+                            <span>Diterima Tujuan</span>
+                        </div>
+                    </li>
+                </ol>
+
+                <div class="tracking-meta-grid">
+                    <div class="tracking-meta-box">
+                        <span>Kurir &amp; Layanan</span>
+                        <strong id="tracking-courier-val">-</strong>
+                    </div>
+                    <div class="tracking-meta-box">
+                        <span>Nomor Resi</span>
+                        <div class="waybill-row">
+                            <strong id="tracking-waybill-val">-</strong>
+                            <button type="button" id="tracking-copy-waybill-btn" class="tracking-copy-btn" hidden>Salin</button>
+                        </div>
+                        <small id="tracking-copy-feedback" class="copy-feedback" hidden>Resi disalin</small>
+                    </div>
+                    <div class="tracking-meta-box">
+                        <span>Area Tujuan (Privasi Terjaga)</span>
+                        <strong id="tracking-dest-area-val">-</strong>
+                    </div>
+                    <div class="tracking-meta-box">
+                        <span>Estimasi Tiba</span>
+                        <strong id="tracking-etd-val">-</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tracking-card" id="tracking-map-card">
+                <div class="tracking-map-header">
+                    <div>
+                        <h3 class="tracking-section-title">Peta Rute Perjalanan Paket</h3>
+                        <p class="tracking-sub">Jejak kota transit diperbarui langsung dari pembaruan resi kurir resmi.</p>
+                    </div>
+                    <div class="tracking-map-legend" id="tracking-map-legend">
+                        <span><i class="legend-line solid"></i> Jalur Dilewati</span>
+                        <span><i class="legend-line dashed"></i> Menuju Tujuan</span>
+                    </div>
+                </div>
+                <div id="tracking-map" class="tracking-map"></div>
+                <p id="tracking-map-fallback-note" class="tracking-map-fallback-note" hidden></p>
+            </div>
+
+            <div class="tracking-card" id="tracking-timeline-card">
+                <h3 class="tracking-section-title">Riwayat Perjalanan Paket</h3>
+                <ul class="tracking-timeline-list" id="tracking-timeline-list"></ul>
+            </div>
+        </section>
+    </main>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="tracking.js?v=20261128a"></script>
+</body>
+</html>

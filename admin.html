@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title>Admin Panel — Velacookies</title>
-    <link rel="stylesheet" href="admin.css?v=20261124a">
+    <link rel="stylesheet" href="admin.css?v=20261128a">
 </head>
 <body class="admin-body">
 
@@ -477,6 +477,48 @@
                         <span id="orders-card-pending-sub"></span>
                         <span id="orders-card-review-sub"></span>
                         <span id="orders-list-subtitle"></span>
+                    </div>
+
+                    <!-- REKAP DEPOSIT BITESHIP & BATCH BOOKING EKSPEDISI -->
+                    <div class="surface-card mt-14 shipping-ops-card" id="shipping-ops-card">
+                        <div class="card-header-row">
+                            <div>
+                                <div class="shipping-ops-title-row">
+                                    <h2 class="card-title">Operasional Ekspedisi &amp; Deposit Biteship</h2>
+                                    <span class="badge-pill badge-neutral" id="shipping-ops-batch-name">Batch Aktif</span>
+                                </div>
+                                <p class="card-subtitle">Rekap ongkir pesanan Lunas (Kirim ke Alamat) untuk diisi ke saldo Biteship sebelum menerbitkan resi massal pada Hari Produksi.</p>
+                            </div>
+                            <div class="shipping-ops-controls">
+                                <select id="shipping-ops-po-select" class="admin-select" aria-label="Pilih Batch PO Ekspedisi"></select>
+                                <button type="button" class="btn-outline" id="shipping-ops-refresh-btn">Refresh Rekap</button>
+                            </div>
+                        </div>
+
+                        <div class="shipping-kpi-grid mt-12">
+                            <div class="shipping-kpi-box accent">
+                                <span class="shipping-kpi-label">Kebutuhan Deposit Biteship</span>
+                                <strong class="shipping-kpi-val" id="shipping-kpi-deposit-needed">Rp0</strong>
+                            </div>
+                            <div class="shipping-kpi-box">
+                                <span class="shipping-kpi-label">Siap Terbit Resi (Lunas)</span>
+                                <strong class="shipping-kpi-val" id="shipping-kpi-ready-count">0</strong>
+                            </div>
+                            <div class="shipping-kpi-box">
+                                <span class="shipping-kpi-label">Resi Sudah Terbit</span>
+                                <strong class="shipping-kpi-val" id="shipping-kpi-issued-count">0</strong>
+                            </div>
+                            <div class="shipping-kpi-box">
+                                <span class="shipping-kpi-label">Menunggu Pembayaran</span>
+                                <strong class="shipping-kpi-val" id="shipping-kpi-pending-count">0</strong>
+                            </div>
+                        </div>
+
+                        <div class="shipping-ops-actions mt-12">
+                            <button type="button" class="btn-primary" id="shipping-batch-book-btn">Terbitkan Semua Resi Batch Ini</button>
+                            <button type="button" class="btn-outline" id="shipping-batch-print-btn">Cetak Semua Label A6</button>
+                        </div>
+                        <div class="shipping-ops-status" id="shipping-ops-status-msg" hidden></div>
                     </div>
 
                     <!-- ORDERS FILTER & TABLE CARD -->
@@ -1279,7 +1321,12 @@
                             <p class="page-subtitle">Pantau komisi tim pemasar dari pesanan Lunas &amp; Finish (pembulatan 1-15 pcs = 1%, 16-25 = 2%, 26-35 = 3%, 36-45 = 4%, &ge;46 = 5%; di-reset tiap Batch PO).</p>
                         </div>
                         <div class="page-header-actions">
+                            <div class="period-segmented" id="referral-period-tabs" role="tablist" aria-label="Mode periode kode referral">
+                                <button type="button" class="period-seg-btn active" data-ref-period="batch">Per Batch PO</button>
+                                <button type="button" class="period-seg-btn" data-ref-period="month">Per Bulan</button>
+                            </div>
                             <select id="po-referral-batch-select" class="filter-select" aria-label="Pilih Batch PO Referral"></select>
+                            <input type="month" id="po-referral-month-input" class="filter-select" title="Pilih Bulan Referral" aria-label="Pilih Bulan Referral" hidden>
                             <button type="button" class="btn-outline" id="referral-refresh-btn">Muat ulang</button>
                         </div>
                     </div>
@@ -1293,7 +1340,7 @@
                         <div class="metric-card">
                             <span class="metric-label">Total Pcs Referral</span>
                             <strong class="metric-value" id="po-ref-paid-pcs">0 pcs</strong>
-                            <span class="metric-sub">Menentukan persen tier batch</span>
+                            <span class="metric-sub" id="po-ref-pcs-sub">Menentukan persen tier batch</span>
                         </div>
                         <div class="metric-card">
                             <span class="metric-label">Omzet Referral Lunas</span>
@@ -1301,7 +1348,7 @@
                             <span class="metric-sub">Dasar perhitungan persentase</span>
                         </div>
                         <div class="metric-card metric-card-primary">
-                            <span class="metric-label">Total Komisi Batch Ini</span>
+                            <span class="metric-label" id="po-ref-commission-label">Total Komisi Batch Ini</span>
                             <strong class="metric-value text-green" id="po-ref-total-commission">Rp 0</strong>
                             <span class="metric-sub">Akumulasi gaji tim pemasar</span>
                         </div>
@@ -1314,7 +1361,7 @@
                                     <h2 class="card-title">Rekap komisi &amp; kelola kode</h2>
                                     <span class="badge-pill badge-gold" id="po-referral-tier-pill">Tier Pembulatan 1%-5%</span>
                                 </div>
-                                <p class="card-subtitle">Tambah kode baru, aktifkan/nonaktifkan kode, dan lihat rincian gaji per kode pada Batch PO terpilih.</p>
+                                <p class="card-subtitle" id="po-referral-card-subtitle">Tambah kode baru, aktifkan/nonaktifkan kode, dan lihat rincian gaji per kode pada Batch PO terpilih.</p>
                             </div>
                         </div>
 
@@ -1334,8 +1381,8 @@
                                         <th>KODE &amp; PEMILIK</th>
                                         <th>STATUS</th>
                                         <th class="align-right">ORDER LUNAS</th>
-                                        <th class="align-right">PCS BATCH INI</th>
-                                        <th>TIER KOMISI</th>
+                                        <th class="align-right" id="po-referral-pcs-col-header">PCS BATCH INI</th>
+                                        <th id="po-referral-tier-col-header">TIER KOMISI</th>
                                         <th class="align-right">OMZET REFERRAL</th>
                                         <th class="align-right">KOMISI (GAJI)</th>
                                         <th class="align-right">AKSI</th>
@@ -1793,9 +1840,15 @@
                             <h2 class="card-title">Koneksi WhatsApp Gateway</h2>
                             <p class="card-subtitle">Hubungkan endpoint webhook ini ke penyedia WhatsApp API (Fonnte, Wablas, atau WhatsApp Cloud API) untuk nomor operasional Velacookies.</p>
 
-                            <div class="wa-webhook-endpoint-box mt-14">
-                                <span class="mini-label">URL WEBHOOK MASUK (POST)</span>
-                                <code id="wa-webhook-url-display">/api/wa/webhook</code>
+                            <div class="wa-webhook-endpoint-box copyable-code-box mt-14" id="wa-webhook-box">
+                                <div class="copyable-code-head">
+                                    <span class="mini-label">URL WEBHOOK MASUK (POST)</span>
+                                    <button type="button" class="btn-outline-sm btn-copy-trigger" id="wa-copy-webhook-btn">
+                                        <svg class="copy-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                        <span class="copy-btn-label">Salin Webhook URL</span>
+                                    </button>
+                                </div>
+                                <code id="wa-webhook-url-display" class="copyable-code-value" tabindex="0" role="button" title="Klik untuk menyalin URL Webhook WhatsApp">/api/wa/webhook</code>
                                 <p class="form-help">Tempelkan URL ini di dashboard Fonnte / Wablas agar setiap pesan &amp; foto struk pelanggan langsung masuk ke Admin Panel.</p>
                             </div>
 
@@ -1900,6 +1953,10 @@
                                 <strong>HPP per Varian (6 SKU)</strong>
                                 <span>Atur harga pokok per pcs untuk hitung HPP &amp; profit</span>
                             </button>
+                            <button type="button" class="settings-nav-item" data-settings-section="sec-shipping-settings">
+                                <strong>Pengiriman &amp; Ekspedisi Biteship</strong>
+                                <span>Pin dapur Karawang, webhook, tarif kemas, &amp; berat SKU</span>
+                            </button>
                             <button type="button" class="settings-nav-item" data-settings-section="sec-wa-shortcut">
                                 <strong>Chatbot &amp; Koneksi WhatsApp</strong>
                                 <span>Pintasan pengaturan provider WA &amp; basis pengetahuan AI</span>
@@ -1991,6 +2048,148 @@
                                     <div class="settings-actions mt-14">
                                         <button type="submit" class="btn-primary" id="sku-hpp-submit">Simpan HPP Varian</button>
                                         <span class="settings-status" id="sku-hpp-status"></span>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <!-- SECTION 2B: PENGIRIMAN & EKSPEDISI BITESHIP -->
+                            <div class="surface-card mt-20" id="sec-shipping-settings">
+                                <div class="card-header-row">
+                                    <div>
+                                        <h2 class="card-title">Pengiriman &amp; Ekspedisi Biteship</h2>
+                                        <p class="card-subtitle">Atur titik jemput Dapur VelaCookies Karawang, tarif kemasan reguler/cold storage, serta berat kotor 6 SKU.</p>
+                                    </div>
+                                    <span class="badge-pill badge-neutral" id="ship-cfg-api-badge">Memeriksa API...</span>
+                                </div>
+
+                                <div class="wa-webhook-endpoint-box copyable-code-box mt-14" id="ship-cfg-webhook-box">
+                                    <div class="copyable-code-head">
+                                        <span class="mini-label">URL WEBHOOK BITESHIP (POST)</span>
+                                        <button type="button" class="btn-outline-sm btn-copy-trigger" id="ship-cfg-copy-webhook-btn">
+                                            <svg class="copy-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                            <span class="copy-btn-label">Salin Webhook URL</span>
+                                        </button>
+                                    </div>
+                                    <code id="ship-cfg-webhook-url" class="copyable-code-value" tabindex="0" role="button" title="Klik untuk menyalin URL Webhook Biteship">/api/webhooks/biteship</code>
+                                    <p class="form-help">Tempelkan URL ini di dashboard Biteship (menu Webhook) agar status penjemputan, resi, &amp; pengantaran otomatis terkirim ke WA pelanggan.</p>
+                                </div>
+
+                                <form id="shipping-settings-form" class="mt-14">
+                                    <div class="ship-settings-grid">
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-origin-name">Nama Pengirim (Dapur) *</label>
+                                            <input type="text" id="ship-origin-name" class="form-input" placeholder="Dapur VelaCookies" required>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-origin-phone">No. HP Pengirim *</label>
+                                            <input type="tel" id="ship-origin-phone" class="form-input" placeholder="085117122454" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group mt-10">
+                                        <label class="form-label" for="ship-origin-address">Alamat Lengkap Titik Jemput (Dapur Karawang) *</label>
+                                        <textarea id="ship-origin-address" class="form-textarea" rows="2" placeholder="Jl. ... Karawang Barat" required></textarea>
+                                    </div>
+
+                                    <div class="ship-settings-grid mt-10">
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-origin-note">Patokan Kurir Jemput</label>
+                                            <input type="text" id="ship-origin-note" class="form-input" placeholder="Dapur VelaCookies Karawang">
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-enabled-couriers">Kurir Aktif (Dipisahkan Koma)</label>
+                                            <input type="text" id="ship-enabled-couriers" class="form-input" placeholder="gojek,grab,jne">
+                                        </div>
+                                    </div>
+
+                                    <div class="ship-settings-grid mt-10">
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-origin-area-search">Cari Kecamatan Dapur Biteship</label>
+                                            <input type="text" id="ship-origin-area-search" class="form-input" placeholder="Ketik kecamatan dapur (mis. Karawang Barat)..." autocomplete="off">
+                                            <div class="ship-area-results" id="ship-origin-area-results" hidden></div>
+                                        </div>
+                                        <div class="ship-settings-grid">
+                                            <div class="form-group">
+                                                <label class="form-label" for="ship-origin-area-id">Biteship Area ID</label>
+                                                <input type="text" id="ship-origin-area-id" class="form-input" readonly>
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label" for="ship-origin-postal">Kode Pos Asal</label>
+                                                <input type="text" id="ship-origin-postal" class="form-input" placeholder="41312">
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="ship-settings-grid mt-10">
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-origin-lat">Latitude Pin Dapur *</label>
+                                            <input type="number" step="any" id="ship-origin-lat" class="form-input" required>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-origin-lng">Longitude Pin Dapur *</label>
+                                            <input type="number" step="any" id="ship-origin-lng" class="form-input" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group mt-10">
+                                        <label class="form-label">Peta Pin Titik Jemput Dapur (Geser Pin Merah/Biru)</label>
+                                        <div id="ship-origin-pin-map" class="ship-pin-map"></div>
+                                    </div>
+
+                                    <div class="ship-settings-grid mt-12">
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-reg-pack-fee">Biaya Packaging Reguler (Rp)</label>
+                                            <input type="number" min="0" id="ship-reg-pack-fee" class="form-input" required>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-cold-pack-fee">Biaya Cold Pouch + Ice Gel (Rp)</label>
+                                            <input type="number" min="0" id="ship-cold-pack-fee" class="form-input" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="ship-settings-grid mt-10">
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-tare-weight">Tare Berat Kemasan Reguler (g)</label>
+                                            <input type="number" min="0" id="ship-tare-weight" class="form-input" required>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-cold-tare-weight">Tare Berat Cold + Ice Gel (g)</label>
+                                            <input type="number" min="0" id="ship-cold-tare-weight" class="form-input" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="ship-settings-grid-3 mt-10">
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-box-l">Panjang Dus (cm)</label>
+                                            <input type="number" min="5" id="ship-box-l" class="form-input" required>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-box-w">Lebar Dus (cm)</label>
+                                            <input type="number" min="5" id="ship-box-w" class="form-input" required>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label" for="ship-box-h">Tinggi Dus (cm)</label>
+                                            <input type="number" min="3" id="ship-box-h" class="form-input" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="table-responsive mt-14">
+                                        <table class="clean-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>VARIAN PRODUK (6 SKU)</th>
+                                                    <th class="align-right">BERAT BERSIH (G)</th>
+                                                    <th class="align-right">BERAT KOTOR (G)</th>
+                                                    <th class="align-right">WAJIB COLD / NEXT-DAY</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="sku-weight-tbody"></tbody>
+                                        </table>
+                                    </div>
+
+                                    <div class="settings-actions mt-14">
+                                        <button type="submit" class="btn-primary" id="shipping-settings-submit">Simpan Pengaturan Pengiriman</button>
+                                        <span class="settings-status" id="shipping-settings-status"></span>
                                     </div>
                                 </form>
                             </div>
@@ -2411,6 +2610,6 @@
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
-    <script src="admin.js?v=20261124a"></script>
+    <script src="admin.js?v=20261128b"></script>
 </body>
 </html>

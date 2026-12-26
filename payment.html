@@ -6,7 +6,7 @@
 
     <title>Pembayaran — Velacookies</title>
 
-    <link rel="stylesheet" href="payment.css">
+    <link rel="stylesheet" href="payment.css?v=20261125b">
 </head>
 
 <body class="payment-body">
@@ -255,11 +255,49 @@
                     <!-- Diisi JS -->
                 </div>
 
+                <div class="payment-cost-breakdown" id="payment-cost-breakdown" hidden>
+                    <div class="payment-cost-row" id="payment-sub-items-row" hidden>
+                        <span>Subtotal Cookies</span>
+                        <strong id="payment-sub-items">Rp0</strong>
+                    </div>
+                    <div class="payment-cost-row" id="payment-packaging-row" hidden>
+                        <span id="payment-packaging-label">Packaging &amp; Cold Storage</span>
+                        <strong id="payment-packaging-fee">Rp0</strong>
+                    </div>
+                    <div class="payment-cost-row" id="payment-shipping-row" hidden>
+                        <span id="payment-shipping-label">Ongkos Kirim</span>
+                        <strong id="payment-shipping-fee">Rp0</strong>
+                    </div>
+                </div>
+
                 <div class="payment-items-total">
                     <span>Total</span>
                     <strong id="payment-items-total">Rp0</strong>
                 </div>
 
+            </div>
+
+            <div class="payment-card payment-shipment-card" id="payment-shipment-card" hidden>
+                <div class="payment-shipment-header">
+                    <h2 class="payment-section-title" style="margin:0;">Pengiriman Ekspedisi</h2>
+                    <span class="payment-shipment-pill" id="payment-shipment-status">Menunggu Pembayaran</span>
+                </div>
+                <div class="payment-shipment-row">
+                    <span>Layanan Kurir</span>
+                    <strong id="payment-courier-text">-</strong>
+                </div>
+                <div class="payment-shipment-row">
+                    <span>Nomor Resi</span>
+                    <strong id="payment-waybill-text">Diproses saat Hari Produksi</strong>
+                </div>
+                <p class="payment-shipment-dest" id="payment-shipment-dest"></p>
+                <a class="payment-track-link" id="payment-track-map-btn" href="tracking.html" hidden>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 22s-8-4.5-8-11.8A8 8 0 0 1 12 2a8 8 0 0 1 8 8.2c0 7.3-8 11.8-8 11.8z"></path>
+                        <circle cx="12" cy="10" r="3"></circle>
+                    </svg>
+                    Lacak Paket &amp; Peta Rute
+                </a>
             </div>
 
 
@@ -366,7 +404,7 @@
     </div>
 
 
-    <script src="payment.js?v=20261117"></script>
+    <script src="payment.js?v=20261125b"></script>
 
 </body>
 </html>

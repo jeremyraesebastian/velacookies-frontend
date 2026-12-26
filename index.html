@@ -6,7 +6,7 @@
 
     <title>Velacookies — Homemade Cookies</title>
 
-    <link rel="stylesheet" href="style.css?v=20261117c">
+    <link rel="stylesheet" href="style.css?v=20261125b">
 </head>
 
 <body>
@@ -43,6 +43,10 @@
 
                 <a href="#cookies">
                     Our Cookies
+                </a>
+
+                <a href="tracking.html">
+                    Lacak Pesanan
                 </a>
 
             </nav>
@@ -647,7 +651,7 @@
 
                         <label class="location-option">
                             <input type="radio" name="checkout-location" value="others">
-                            <span class="location-label">Lainnya</span>
+                            <span class="location-label">Kirim ke Alamat (Karawang &amp; Luar Kota)</span>
                         </label>
 
                     </div>
@@ -691,6 +695,95 @@
                         placeholder="Contoh: Jl. Ahmad Yani No. 5, Karawang Barat"
                     ></textarea>
                     <span class="form-error" id="checkout-location-detail-error"></span>
+
+                    <div class="checkout-shipping-block" id="checkout-shipping-block">
+                        <div class="shipping-field-group">
+                            <div class="shipping-field-header">
+                                <label class="form-label" for="checkout-area-search">Kecamatan / Kota Tujuan</label>
+                                <button type="button" class="shipping-ghost-btn" id="checkout-area-gps-btn">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                        <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+                                        <circle cx="12" cy="12" r="7"></circle>
+                                    </svg>
+                                    Gunakan Lokasi Saya
+                                </button>
+                            </div>
+                            <div class="shipping-area-input-wrap">
+                                <input
+                                    type="text"
+                                    id="checkout-area-search"
+                                    class="form-input"
+                                    placeholder="Ketik kecamatan, kota, atau kode pos (min. 3 huruf)..."
+                                    autocomplete="off"
+                                >
+                                <button
+                                    type="button"
+                                    class="shipping-area-clear-btn"
+                                    id="checkout-area-clear"
+                                    title="Ganti area"
+                                    hidden
+                                >&times;</button>
+                            </div>
+                            <div class="shipping-area-selected" id="checkout-area-selected" hidden></div>
+                            <div class="shipping-area-results" id="checkout-area-results" hidden></div>
+                        </div>
+
+                        <div class="shipping-map-section" id="checkout-map-section" hidden>
+                            <div class="shipping-field-header">
+                                <label class="form-label">Titik Pin Lokasi (Geser pin bila perlu)</label>
+                                <button type="button" class="shipping-ghost-btn" id="checkout-use-gps-btn">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                        <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+                                        <circle cx="12" cy="12" r="7"></circle>
+                                    </svg>
+                                    Gunakan Lokasi Saya
+                                </button>
+                            </div>
+                            <div id="checkout-pin-map" class="shipping-pin-map"></div>
+                            <div id="checkout-pin-coords" class="shipping-pin-coords">
+                                Geser pin di peta agar ongkir kurir instan (GoSend / Grab) lebih akurat.
+                            </div>
+                        </div>
+
+                        <div class="shipping-field-group">
+                            <label class="form-label" for="checkout-courier-note">Patokan / Catatan Kurir (Opsional)</label>
+                            <input
+                                type="text"
+                                id="checkout-courier-note"
+                                class="form-input"
+                                placeholder="Contoh: Rumah pagar hitam dekat masjid, titip ke satpam"
+                            >
+                        </div>
+
+                        <div class="shipping-strawberry-notice" id="checkout-strawberry-shipping-notice" hidden>
+                            <svg class="shipping-strawberry-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <line x1="12" y1="8" x2="12" y2="12"></line>
+                                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                            </svg>
+                            <div>
+                                <strong>Pengiriman Khusus Varian + Strawberry + Extra Nutella (Luar Karawang)</strong>
+                                <span id="checkout-strawberry-rule-copy">Pesanan ke luar area Karawang dengan strawberry segar wajib menggunakan pengiriman Next Day 1 Hari (JNE YES) atau Instan / Same Day (GoSend / Grab) termasuk biaya Thermal Pouch &amp; Ice Gel. Khusus wilayah Kabupaten Karawang bebas memilih semua kurir.</span>
+                            </div>
+                        </div>
+
+                        <div class="shipping-field-group">
+                            <div class="shipping-field-header">
+                                <label class="form-label">Pilih Kurir &amp; Ongkos Kirim</label>
+                                <button type="button" class="shipping-ghost-btn" id="checkout-refresh-rates-btn">
+                                    Cek Ulang Ongkir
+                                </button>
+                            </div>
+                            <div id="checkout-courier-list" class="shipping-courier-list">
+                                <div class="shipping-rates-placeholder">
+                                    Pilih kecamatan atau kota tujuan terlebih dahulu untuk mengecek ongkos kirim.
+                                </div>
+                            </div>
+                            <span class="form-error" id="checkout-shipping-error"></span>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="form-group">
@@ -746,6 +839,25 @@
                         maxlength="32"
                     >
                     <span class="form-error" id="checkout-referral-error"></span>
+                </div>
+
+                <div class="checkout-price-breakdown" id="checkout-price-breakdown" hidden>
+                    <div class="breakdown-row">
+                        <span>Subtotal Cookies</span>
+                        <strong id="checkout-breakdown-items">Rp0</strong>
+                    </div>
+                    <div class="breakdown-row" id="checkout-breakdown-packaging-row">
+                        <span id="checkout-breakdown-packaging-label">Packaging &amp; Pengaman</span>
+                        <strong id="checkout-breakdown-packaging">Rp0</strong>
+                    </div>
+                    <div class="breakdown-row" id="checkout-breakdown-shipping-row">
+                        <span id="checkout-breakdown-shipping-label">Ongkos Kirim</span>
+                        <strong id="checkout-breakdown-shipping">Rp0</strong>
+                    </div>
+                    <div class="breakdown-row grand">
+                        <span>Total Pembayaran</span>
+                        <strong id="checkout-breakdown-grand">Rp0</strong>
+                    </div>
                 </div>
 
                 <button class="modal-add-btn" id="checkout-submit">
@@ -841,7 +953,7 @@
 
 
 
-    <script src="script.js?v=20261117c"></script>
+    <script src="script.js?v=20261128d"></script>
 
 </body>
 </html>

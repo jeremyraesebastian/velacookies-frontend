@@ -385,6 +385,8 @@ function applyRolePermissionsUI() {
         "#po-referral-add-form input, #po-referral-add-form button",
         "#settings-form input, #settings-form select, #settings-form textarea, #settings-form button",
         "#sku-hpp-form input, #sku-hpp-form button",
+        "#shipping-settings-form input, #shipping-settings-form select, #shipping-settings-form textarea, #shipping-settings-form button",
+        "#shipping-batch-book-btn",
         "#wa-gateway-form input, #wa-gateway-form select, #wa-gateway-form textarea, #wa-gateway-form button",
         "#wa-setting-approve-tpl, #wa-setting-reject-tpl"
     ];
@@ -512,7 +514,7 @@ function getLocationLabel(location) {
     const map = {
         "sman1": "SMAN 1 Karawang",
         "sman5": "SMAN 5 Karawang",
-        "others": "Lainnya"
+        "others": "Kirim ke Alamat"
     };
     return map[location] || "-";
 }
@@ -582,6 +584,182 @@ function escapeHtml(text) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
+}
+
+const ADMIN_COPY_SVG = `<svg class="copy-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const ADMIN_CHECK_SVG = `<svg class="copy-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
+const ADMIN_SPINNER_SVG = `<svg class="btn-spinner-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></svg>`;
+
+async function writeTextUniversal(text) {
+    const str = String(text ?? "");
+    if (!str) return false;
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        try {
+            await navigator.clipboard.writeText(str);
+            return true;
+        } catch (_err) {
+            // Fall through to execCommand fallback (e.g. file:// origin)
+        }
+    }
+    if (typeof document === "undefined" || typeof document.createElement !== "function" || !document.body || typeof document.body.appendChild !== "function") {
+        return false;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = str;
+    if (typeof ta.setAttribute === "function") ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    const prevFocus = document.activeElement;
+    try {
+        if (typeof ta.focus === "function") ta.focus();
+        if (typeof ta.select === "function") ta.select();
+        if (typeof ta.setSelectionRange === "function") ta.setSelectionRange(0, str.length);
+        return typeof document.execCommand === "function" ? Boolean(document.execCommand("copy")) : false;
+    } catch (_fallbackErr) {
+        return false;
+    } finally {
+        if (typeof document.body.removeChild === "function") {
+            document.body.removeChild(ta);
+        }
+        if (prevFocus && typeof prevFocus.focus === "function") {
+            try { prevFocus.focus(); } catch (_f) {}
+        }
+    }
+}
+
+async function copyAdminText(rawText, {
+    triggerEl = null,
+    boxEl = null,
+    toastLabel = "Teks",
+    copiedLabel = "Tersalin",
+    durationMs = 2000
+} = {}) {
+    const val = String(rawText ?? "").trim();
+    if (!val || val === "-") {
+        showAdminToast(`Belum ada ${toastLabel} untuk disalin.`, "error", 2800);
+        return false;
+    }
+    const ok = await writeTextUniversal(val);
+    if (!ok) {
+        showAdminToast(`Gagal menyalin ${toastLabel}. Silakan salin manual.`, "error", 3200);
+        return false;
+    }
+
+    const targetBox = boxEl || (triggerEl && typeof triggerEl.closest === "function" ? triggerEl.closest(".copyable-code-box") : null);
+    if (targetBox && targetBox.classList) {
+        if (targetBox._copyFlashTimer) {
+            clearTimeout(targetBox._copyFlashTimer);
+            targetBox._copyFlashTimer = null;
+        }
+        targetBox.classList.remove("is-copied-flash");
+        void targetBox.offsetWidth;
+        targetBox.classList.add("is-copied-flash");
+        targetBox._copyFlashTimer = setTimeout(() => {
+            targetBox.classList.remove("is-copied-flash");
+            targetBox._copyFlashTimer = null;
+        }, Math.min(durationMs, 1100));
+    }
+
+    if (triggerEl && triggerEl.classList) {
+        if (triggerEl._copyResetTimer) {
+            clearTimeout(triggerEl._copyResetTimer);
+            triggerEl._copyResetTimer = null;
+        }
+        if (!triggerEl.classList.contains("is-copied")) {
+            triggerEl._origCopyHtml = triggerEl.innerHTML || "";
+            triggerEl._origCopyText = triggerEl.innerText || "";
+        }
+        triggerEl.classList.add("is-copied");
+        const isRealDom = typeof HTMLElement !== "undefined" && triggerEl instanceof HTMLElement;
+        triggerEl.innerHTML = `${ADMIN_CHECK_SVG}<span class="copy-btn-label">${escapeHtml(copiedLabel)}</span>`;
+        if (!isRealDom) {
+            triggerEl.innerText = copiedLabel;
+        }
+        triggerEl._copyResetTimer = setTimeout(() => {
+            triggerEl.classList.remove("is-copied");
+            if (triggerEl._origCopyHtml) {
+                triggerEl.innerHTML = triggerEl._origCopyHtml;
+            } else if (triggerEl._origCopyText) {
+                triggerEl.innerText = triggerEl._origCopyText;
+            }
+            if (!isRealDom && triggerEl._origCopyText) {
+                triggerEl.innerText = triggerEl._origCopyText;
+            }
+            triggerEl._copyResetTimer = null;
+        }, durationMs);
+    }
+
+    showAdminToast(`${toastLabel} berhasil disalin.`, "success", 2600);
+    return true;
+}
+
+function buildInlineCopyBtnHtml(rawText, labelText = "Salin", toastLabel = "Teks", extraClass = "") {
+    const val = String(rawText ?? "").trim();
+    if (!val || val === "-") return "";
+    const cls = extraClass ? `btn-copy-inline ${escapeHtml(extraClass)}` : "btn-copy-inline";
+    return `<button type="button" class="${cls}" data-copy-text="${escapeHtml(val)}" data-copy-label="${escapeHtml(toastLabel)}" title="Salin ${escapeHtml(toastLabel)}">${ADMIN_COPY_SVG}<span class="copy-btn-label">${escapeHtml(labelText)}</span></button>`;
+}
+
+function bindInlineCopyButtons(containerEl) {
+    if (!containerEl || typeof containerEl.querySelectorAll !== "function") return;
+    containerEl.querySelectorAll(".btn-copy-inline").forEach((btn) => {
+        if (btn._copyBound) return;
+        btn._copyBound = true;
+        btn.addEventListener("click", (e) => {
+            if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+            const copyText = btn.dataset ? btn.dataset.copyText : "";
+            const copyLabel = (btn.dataset && btn.dataset.copyLabel) || "Teks";
+            copyAdminText(copyText, {
+                triggerEl: btn,
+                toastLabel: copyLabel
+            });
+        });
+    });
+}
+
+function setAdminBtnLoading(btnEl, isLoading, loadingText = "Memproses...") {
+    if (!btnEl) return;
+    const isRealDom = typeof HTMLElement !== "undefined" && btnEl instanceof HTMLElement;
+    if (isLoading) {
+        if (!btnEl._isAdminLoading) {
+            btnEl._origBtnHtml = btnEl.innerHTML || "";
+            btnEl._origBtnText = btnEl.innerText || "";
+            btnEl._isAdminLoading = true;
+        }
+        btnEl.disabled = true;
+        if (btnEl.classList && typeof btnEl.classList.add === "function") {
+            btnEl.classList.add("is-loading");
+        }
+        if (typeof btnEl.setAttribute === "function") {
+            btnEl.setAttribute("aria-busy", "true");
+        }
+        btnEl.innerHTML = `${ADMIN_SPINNER_SVG}<span>${escapeHtml(loadingText)}</span>`;
+        if (!isRealDom) {
+            btnEl.innerText = loadingText;
+        }
+    } else {
+        btnEl.disabled = false;
+        if (btnEl.classList && typeof btnEl.classList.remove === "function") {
+            btnEl.classList.remove("is-loading");
+        }
+        if (typeof btnEl.removeAttribute === "function") {
+            btnEl.removeAttribute("aria-busy");
+        }
+        if (btnEl._isAdminLoading) {
+            if (btnEl._origBtnHtml) {
+                btnEl.innerHTML = btnEl._origBtnHtml;
+            } else if (btnEl._origBtnText) {
+                btnEl.innerText = btnEl._origBtnText;
+            }
+            if (!isRealDom && btnEl._origBtnText) {
+                btnEl.innerText = btnEl._origBtnText;
+            }
+            btnEl._isAdminLoading = false;
+        }
+    }
 }
 
 function getCustomerType(order) {
@@ -673,6 +851,7 @@ function switchTab(targetTab) {
     window.scrollTo({ top: 0 });
 
     if (targetTab === "dashboard") renderDashboard();
+    if (targetTab === "orders") loadShippingDepositSummary();
     if (targetTab === "finance") loadFinance();
     if (targetTab === "referrals") loadPOReferrals(userPickedReferralBatch ? selectedReferralPoId : null);
     if (targetTab === "stocks") loadStocks();
@@ -682,6 +861,7 @@ function switchTab(targetTab) {
     if (targetTab === "settings") {
         loadSettings();
         loadSkuHppSettings();
+        loadShippingSettings();
         if (!isInvestorRole()) {
             loadInvestorAccountSettings();
         }
@@ -704,8 +884,7 @@ if (loginForm) {
     loginForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         loginError.innerText = "";
-        loginSubmit.disabled = true;
-        loginSubmit.innerText = "Memproses...";
+        setAdminBtnLoading(loginSubmit, true, "Memproses...");
 
         const username = loginUsername.value.trim();
         const password = loginPassword.value;
@@ -735,8 +914,7 @@ if (loginForm) {
             console.error("Login error:", error);
             loginError.innerText = "Gagal terhubung ke server.";
         } finally {
-            loginSubmit.disabled = false;
-            loginSubmit.innerText = "Masuk ke Ruang Kerja";
+            setAdminBtnLoading(loginSubmit, false);
         }
     });
 }
@@ -755,6 +933,10 @@ function doLogout() {
     referralReportCache = null;
     selectedReferralPoId = null;
     userPickedReferralBatch = false;
+    referralViewMode = "batch";
+    selectedReferralMonth = "";
+    referralFetchSeq++;
+    syncReferralModeUI();
     proofLoadPromises.clear();
     showLoginView();
 }
@@ -769,6 +951,7 @@ function bootWorkspace() {
     loadOrders();
     loadStocks();
     loadPOSettings();
+    loadShippingSettings();
     loadWaWorkspace({ silent: true });
 }
 
@@ -812,6 +995,7 @@ async function loadOrders() {
         renderDashboard();
         if (allStocks.length) renderStocks(allStocks);
         if (poStatusCache) renderPOPage();
+        loadShippingDepositSummary();
         if (document.querySelector('[data-tab-content="finance"]:not([hidden])')) loadFinance();
 
     } catch (error) {
@@ -1004,6 +1188,11 @@ function initPeriodFilterControls() {
     if (financeMonthInput && !financeMonthInput.value) financeMonthInput.value = getCurrentMonthString();
     syncYearSelectOptions(financeYearSelect);
     toggleFinancePeriodInputs();
+
+    if (poReferralMonthInput && !poReferralMonthInput.value) {
+        poReferralMonthInput.value = getCurrentMonthString();
+    }
+    syncReferralModeUI();
 }
 
 function computeClientSalesAnalytics(ordersList, catalog) {
@@ -1822,6 +2011,9 @@ function buildOrderRowHtml(order, isOverviewTable = false) {
             <td>
                 <span class="location-badge ${locClass}">${escapeHtml(locLabel)}</span>
                 ${order.locationDetail ? `<span class="location-subtext">${escapeHtml(order.locationDetail)}</span>` : ""}
+                ${order.shipment ? (order.shipment.waybillId
+                    ? `<span class="location-subtext inline-copy-group"><strong>${escapeHtml(order.shipment.courierName || order.shipment.courierCompany || "")}</strong> &middot; <span>${escapeHtml(order.shipment.waybillId)}</span>${buildInlineCopyBtnHtml(order.shipment.waybillId, "Salin Resi", "Nomor Resi", "copy-mono")}</span>`
+                    : `<span class="location-subtext"><strong>${escapeHtml(order.shipment.courierName || order.shipment.courierCompany || "")}</strong> &middot; ${escapeHtml(getAdminShipmentStatusInfo(order.shipment.shipmentStatus).label)}</span>`) : ""}
             </td>
             <td>
                 <span class="payment-cell-title">${paymentLabel}</span>
@@ -1873,6 +2065,7 @@ function renderOrders(orders) {
     ordersTbody.querySelectorAll(".btn-detail").forEach((btn) => {
         btn.addEventListener("click", () => openOrderDetailPage(btn.dataset.orderId));
     });
+    bindInlineCopyButtons(ordersTbody);
 
     if (ordersPaginationInfo) {
         const endNum = Math.min(startIdx + ORDERS_PER_PAGE, totalItems);
@@ -2003,6 +2196,7 @@ function renderOrderDetailPage(order) {
             <div>
                 <div class="page-title-row">
                     <h1 class="page-title">${oid}</h1>
+                    ${buildInlineCopyBtnHtml(order.orderId, "Salin ID", "ID Pesanan")}
                     ${getOrderStatusBadgeHtml(order)}
                     ${getOrderBatchBadgeHtml(order)}
                 </div>
@@ -2033,12 +2227,57 @@ function renderOrderDetailPage(order) {
                             <tbody>${itemsRows || `<tr><td colspan="4" class="empty-state-sm">Tidak ada item.</td></tr>`}</tbody>
                         </table>
                     </div>
+                    ${(Number(order.shippingCost || 0) > 0 || Number(order.packagingFee || 0) > 0) ? `
+                        <div class="meta-kv-row mt-8"><span>Subtotal Cookies</span><strong>${formatRupiah(order.itemsSubtotal != null ? order.itemsSubtotal : Math.max(0, Number(order.total || 0) - Number(order.shippingCost || 0) - Number(order.packagingFee || 0)))}</strong></div>
+                        <div class="meta-kv-row"><span>Packaging${order.shipment && order.shipment.requiresIceGel ? " (Thermal Pouch + Ice Gel)" : ""}</span><strong>${formatRupiah(order.packagingFee || 0)}</strong></div>
+                        <div class="meta-kv-row"><span>Ongkos Kirim (${escapeHtml((order.shipment && order.shipment.courierName) || "Kurir")})</span><strong>${formatRupiah(order.shippingCost || 0)}</strong></div>
+                    ` : ""}
                     <div class="inline-total-row">
                         <span>Total tagihan</span>
                         <strong>${formatRupiah(order.total || 0)}</strong>
                     </div>
                     ${rules.requiresDp50 ? `<div class="meta-kv-row"><span>Syarat DP 50% COD</span><strong>${formatRupiah(rules.dpRequiredAmount || 0)}</strong></div>` : ""}
                 </div>
+
+                ${(() => {
+                    const ship = order.shipment;
+                    if (!ship) return "";
+                    const badge = getAdminShipmentStatusInfo(ship.shipmentStatus);
+                    const hasWb = Boolean(ship.waybillId || ship.biteshipOrderId);
+                    const readOnly = isInvestorRole();
+                    const isPaid = order.status === "success" || order.status === "finished";
+                    const canBook = !readOnly && order.status === "success" && (!hasWb || ["awaiting_payment", "ready_to_book", "cancelled", "failed_booking", "booking_failed"].includes(String(ship.shipmentStatus || "").toLowerCase()));
+                    const canCancel = !readOnly && hasWb && String(ship.shipmentStatus || "").toLowerCase() !== "delivered" && String(ship.shipmentStatus || "").toLowerCase() !== "cancelled";
+                    const waybillRowHtml = ship.waybillId
+                        ? `<span class="inline-copy-group"><strong>${escapeHtml(ship.waybillId)}</strong>${buildInlineCopyBtnHtml(ship.waybillId, "Salin Resi", "Nomor Resi", "copy-mono")}</span>`
+                        : `<strong>${escapeHtml(ship.biteshipOrderId ? `Booking: ${ship.biteshipOrderId}` : "Belum Terbit")}</strong>`;
+                    const errBanner = ship.lastBookingError
+                        ? `<div class="shipping-ops-status error mt-12">${escapeHtml(ship.lastBookingError)}</div>`
+                        : "";
+                    return `
+                        <div class="surface-card mt-20">
+                            <div class="card-header-row">
+                                <div>
+                                    <h2 class="card-title">Ekspedisi &amp; Pengiriman Biteship</h2>
+                                    <p class="card-subtitle">${escapeHtml(ship.courierName || ship.courierCompany || "-")} &middot; ${escapeHtml(ship.courierServiceName || ship.courierType || "-")}${ship.etdText ? ` (${escapeHtml(ship.etdText)})` : ""}</p>
+                                </div>
+                                <span class="badge-pill ${badge.cls}">${escapeHtml(badge.label)}</span>
+                            </div>
+                            <div class="meta-kv-row mt-12"><span>Nomor Resi</span>${waybillRowHtml}</div>
+                            <div class="meta-kv-row"><span>Wilayah Tujuan</span><strong>${escapeHtml(ship.destinationAreaLabel || "-")}${ship.destinationPostalCode ? ` (${escapeHtml(ship.destinationPostalCode)})` : ""}</strong></div>
+                            <div class="meta-kv-row"><span>Berat Total</span><strong>${Number(ship.totalWeightGrams || 0)} g${ship.requiresIceGel ? ` &middot; <span class="badge-cold">Wajib Thermal Pouch + Ice Gel</span>` : ""}</strong></div>
+                            <div class="meta-kv-row"><span>Patokan Kurir</span><strong>${escapeHtml(ship.recipientNote || "-")}</strong></div>
+                            ${errBanner}
+                            <div class="expedition-action-row">
+                                ${canBook ? `<button type="button" class="btn-primary" data-ship-action="book">Terbitkan Resi</button>` : ""}
+                                ${hasWb ? `<button type="button" class="btn-outline" data-ship-action="sync">Sync Status Biteship</button>` : ""}
+                                ${isPaid ? `<button type="button" class="btn-outline" data-ship-action="print">Cetak Label A6</button>` : ""}
+                                ${canCancel ? `<button type="button" class="btn-outline btn-danger-outline" data-ship-action="cancel">Batalkan Booking</button>` : ""}
+                                <a class="btn-outline" href="tracking.html?order=${encodeURIComponent(order.orderId || "")}" target="_blank" rel="noopener">Lihat Peta Rute</a>
+                            </div>
+                        </div>
+                    `;
+                })()}
 
                 <div class="surface-card mt-20">
                     <div class="card-header-row">
@@ -2056,7 +2295,7 @@ function renderOrderDetailPage(order) {
                     <h2 class="card-title">Pelanggan &amp; lokasi</h2>
                     <div class="meta-kv-row mt-12"><span>Nama</span><strong>${escapeHtml(order.customerName || "-")}</strong></div>
                     <div class="meta-kv-row"><span>Tipe</span><strong>${custType === "baru" ? "Pelanggan baru" : "Pelanggan lama"}</strong></div>
-                    <div class="meta-kv-row"><span>WhatsApp</span><strong>${escapeHtml(order.whatsapp || "-")}</strong></div>
+                    <div class="meta-kv-row"><span>WhatsApp</span>${order.whatsapp ? `<span class="inline-copy-group"><strong>${escapeHtml(order.whatsapp)}</strong>${buildInlineCopyBtnHtml(order.whatsapp, "Salin WA", "Nomor WhatsApp")}</span>` : `<strong>-</strong>`}</div>
                     <div class="meta-kv-row"><span>Lokasi</span><strong>${escapeHtml(getLocationLabel(order.location))}</strong></div>
                     <div class="meta-kv-row"><span>${order.location === "others" ? "Alamat" : "Kelas / detail"}</span><strong>${escapeHtml(order.locationDetail || "-")}</strong></div>
                     <div class="meta-kv-row"><span>Catatan</span><strong>${escapeHtml(order.note || "-")}</strong></div>
@@ -2070,6 +2309,14 @@ function renderOrderDetailPage(order) {
             </div>
         </div>
     `;
+
+    bindInlineCopyButtons(orderDetailContainer);
+
+    orderDetailContainer.querySelectorAll("[data-ship-action]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+            await handleOrderShipmentAction(order, btn.dataset.shipAction, btn);
+        });
+    });
 
     orderDetailContainer.querySelectorAll(".detail-action-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -2165,7 +2412,7 @@ function openOrderModal(order) {
 
     orderModalBody.innerHTML = `
         <div class="detail-header">
-            <div class="detail-order-id">${order.orderId || "-"}</div>
+            <div class="detail-order-id inline-copy-group"><span>${escapeHtml(order.orderId || "-")}</span>${order.orderId ? buildInlineCopyBtnHtml(order.orderId, "Salin ID", "ID Pesanan") : ""}</div>
             <div class="detail-date">${formatDate(order.createdAt)}</div>
         </div>
 
@@ -2274,6 +2521,7 @@ function openOrderModal(order) {
     `;
 
     orderModal.classList.add("active");
+    bindInlineCopyButtons(orderModalBody);
     if (hasOrderProof(order) && !order.paymentProofUrl) {
         ensureOrderProofLoaded(order.orderId);
     }
@@ -2383,9 +2631,7 @@ if (finishOrderSubmitBtn) {
 async function updateOrderStatus(orderId, newStatus, btnEl) {
     if (!orderId || !newStatus) return;
 
-    const originalText = btnEl.innerText;
-    btnEl.disabled = true;
-    btnEl.innerText = "Mengubah...";
+    setAdminBtnLoading(btnEl, true, "Mengubah...");
 
     try {
         const response = await fetch(
@@ -2404,8 +2650,7 @@ async function updateOrderStatus(orderId, newStatus, btnEl) {
 
         if (!response.ok || !result.success) {
             alert(result.message || "Gagal mengubah status.");
-            btnEl.disabled = false;
-            btnEl.innerText = originalText;
+            setAdminBtnLoading(btnEl, false);
             return;
         }
 
@@ -2433,8 +2678,8 @@ async function updateOrderStatus(orderId, newStatus, btnEl) {
         loadPOReferrals(selectedReferralPoId);
         if (newStatus !== "success" && newStatus !== "finished") loadStocks();
 
-        btnEl.disabled = false;
-        btnEl.innerText = "Berhasil";
+        setAdminBtnLoading(btnEl, false);
+        if (btnEl) btnEl.innerText = "Berhasil";
         setTimeout(() => {
             closeOrderModal();
         }, 600);
@@ -2443,8 +2688,7 @@ async function updateOrderStatus(orderId, newStatus, btnEl) {
     } catch (error) {
         console.error("Update status error:", error);
         alert("Gagal terhubung ke server.");
-        btnEl.disabled = false;
-        btnEl.innerText = originalText;
+        setAdminBtnLoading(btnEl, false);
         return false;
     }
 }
@@ -2467,9 +2711,7 @@ async function deleteOrder(orderId, btnEl) {
 
     if (!confirm(confirmMsg)) return;
 
-    const originalText = btnEl.innerText;
-    btnEl.disabled = true;
-    btnEl.innerText = "Menghapus...";
+    setAdminBtnLoading(btnEl, true, "Menghapus...");
 
     try {
         const response = await fetch(
@@ -2492,8 +2734,7 @@ async function deleteOrder(orderId, btnEl) {
 
         if (!response.ok || !result.success) {
             alert(result.message || "Gagal menghapus pesanan.");
-            btnEl.disabled = false;
-            btnEl.innerText = originalText;
+            setAdminBtnLoading(btnEl, false);
             return;
         }
 
@@ -2519,8 +2760,7 @@ async function deleteOrder(orderId, btnEl) {
     } catch (error) {
         console.error("Delete order error:", error);
         alert("Gagal terhubung ke server.");
-        btnEl.disabled = false;
-        btnEl.innerText = originalText;
+        setAdminBtnLoading(btnEl, false);
         return false;
     }
 }
@@ -3460,8 +3700,7 @@ if (inlineStockForm) {
 
         if (!stockId || isNaN(newStock) || newStock < 0) return;
 
-        inlineStockSubmit.disabled = true;
-        inlineStockSubmit.innerText = "Menyimpan...";
+        setAdminBtnLoading(inlineStockSubmit, true, "Menyimpan...");
 
         try {
             const response = await fetch(`${API_BASE}/api/admin/stocks/${stockId}`, {
@@ -3493,8 +3732,7 @@ if (inlineStockForm) {
         } catch (err) {
             console.error("Inline stock update error:", err);
         } finally {
-            inlineStockSubmit.disabled = false;
-            inlineStockSubmit.innerText = "Simpan penyesuaian";
+            setAdminBtnLoading(inlineStockSubmit, false);
         }
     });
 }
@@ -5218,7 +5456,7 @@ if (waRefreshBtn) {
 if (waGatewayForm) {
     waGatewayForm.addEventListener("submit", async (e) => {
         e.preventDefault();
-        if (waGatewaySaveBtn) waGatewaySaveBtn.disabled = true;
+        setAdminBtnLoading(waGatewaySaveBtn, true, "Menyimpan...");
 
         try {
             const payload = {
@@ -5251,7 +5489,7 @@ if (waGatewayForm) {
         } catch (err) {
             console.error("Save WA gateway error:", err);
         } finally {
-            if (waGatewaySaveBtn) waGatewaySaveBtn.disabled = false;
+            setAdminBtnLoading(waGatewaySaveBtn, false);
         }
     });
 }
@@ -5462,9 +5700,7 @@ async function saveSettings(e) {
         return;
     }
 
-    const originalText = settingsSubmit.innerText;
-    settingsSubmit.disabled = true;
-    settingsSubmit.innerText = "Menyimpan...";
+    setAdminBtnLoading(settingsSubmit, true, "Menyimpan...");
 
     try {
         const response = await fetch(`${API_BASE}/api/admin/payment-settings`, {
@@ -5497,8 +5733,7 @@ async function saveSettings(e) {
         console.error("Save settings error:", error);
         showSettingsStatus("Gagal terhubung ke server.", "error");
     } finally {
-        settingsSubmit.disabled = false;
-        settingsSubmit.innerText = originalText;
+        setAdminBtnLoading(settingsSubmit, false);
     }
 }
 
@@ -5641,7 +5876,7 @@ if (skuHppForm) {
             return;
         }
 
-        if (skuHppSubmitBtn) skuHppSubmitBtn.disabled = true;
+        setAdminBtnLoading(skuHppSubmitBtn, true, "Menyimpan HPP...");
         try {
             const res = await fetch(`${API_BASE}/api/admin/finance/sku-hpp`, {
                 method: "PUT",
@@ -5678,6 +5913,7 @@ if (skuHppForm) {
                 skuHppStatusEl.className = "settings-status error";
             }
         } finally {
+            setAdminBtnLoading(skuHppSubmitBtn, false);
             if (skuHppSubmitBtn) skuHppSubmitBtn.disabled = isInvestorRole();
         }
     });
@@ -5687,7 +5923,24 @@ document.querySelectorAll(".settings-nav-item[data-settings-section]").forEach((
     btn.addEventListener("click", () => {
         document.querySelectorAll(".settings-nav-item[data-settings-section]").forEach((b) => b.classList.toggle("active", b === btn));
         const target = document.getElementById(btn.dataset.settingsSection);
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (target) {
+            if (typeof target.scrollIntoView === "function") {
+                target.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+            if (target.classList) {
+                if (target._secHighlightTimer) {
+                    clearTimeout(target._secHighlightTimer);
+                    target._secHighlightTimer = null;
+                }
+                target.classList.remove("is-section-highlighted");
+                void target.offsetWidth;
+                target.classList.add("is-section-highlighted");
+                target._secHighlightTimer = setTimeout(() => {
+                    target.classList.remove("is-section-highlighted");
+                    target._secHighlightTimer = null;
+                }, 1100);
+            }
+        }
     });
 });
 
@@ -5842,6 +6095,8 @@ async function loadPOSettings() {
         currentPOData = result.po;
         renderPOPage();
         renderDashboardPOCard();
+        populateShippingOpsPoSelect(shippingUserPickedPo ? shippingOpsSelectedPoId : null);
+        loadShippingDepositSummary();
         await loadPOReferrals(userPickedReferralBatch ? selectedReferralPoId : null);
 
     } catch (err) {
@@ -6313,6 +6568,8 @@ function renderPOHistory(history) {
    ========================= */
 
 let adminToastTimer = null;
+let adminToastHideTimer = null;
+let adminToastPulseTimer = null;
 
 function showAdminToast(message, type = "success", durationMs = 4200) {
     const toastEl = document.getElementById("admin-toast");
@@ -6320,9 +6577,13 @@ function showAdminToast(message, type = "success", durationMs = 4200) {
     const iconEl = document.getElementById("admin-toast-icon");
     if (!toastEl || !textEl) return;
 
+    const wasShowing = toastEl.classList.contains("show") && !toastEl.hidden;
     const isError = type === "error";
     textEl.innerText = String(message || "");
-    toastEl.classList.remove("is-success", "is-error", "show");
+    toastEl.classList.remove("is-success", "is-error", "is-retriggered");
+    if (!wasShowing) {
+        toastEl.classList.remove("show");
+    }
     toastEl.classList.add(isError ? "is-error" : "is-success");
 
     if (iconEl) {
@@ -6331,16 +6592,39 @@ function showAdminToast(message, type = "success", durationMs = 4200) {
             : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
     }
 
+    if (adminToastHideTimer) {
+        clearTimeout(adminToastHideTimer);
+        adminToastHideTimer = null;
+    }
+    if (adminToastPulseTimer) {
+        clearTimeout(adminToastPulseTimer);
+        adminToastPulseTimer = null;
+    }
+
     toastEl.hidden = false;
     toastEl.classList.add("show");
+    if (wasShowing) {
+        void toastEl.offsetWidth;
+        toastEl.classList.add("is-retriggered");
+        adminToastPulseTimer = setTimeout(() => {
+            toastEl.classList.remove("is-retriggered");
+            adminToastPulseTimer = null;
+        }, 260);
+    }
 
     if (adminToastTimer) clearTimeout(adminToastTimer);
     adminToastTimer = setTimeout(() => {
-        toastEl.classList.remove("show");
-        setTimeout(() => {
+        toastEl.classList.remove("show", "is-retriggered");
+        adminToastHideTimer = setTimeout(() => {
             if (!toastEl.classList.contains("show")) toastEl.hidden = true;
+            adminToastHideTimer = null;
         }, 220);
+        adminToastTimer = null;
     }, durationMs);
+}
+
+function showToast(message, type = "success", durationMs = 3200) {
+    return showAdminToast(message, type, durationMs);
 }
 
 const poDeleteModal = document.getElementById("po-delete-modal");
@@ -6605,9 +6889,7 @@ async function handlePOSubmit(e) {
     const prodIso = new Date(prodVal + "T00:00:00").toISOString();
     const openIso = openVal ? new Date(openVal).toISOString() : undefined;
 
-    const origBtnText = poSubmitBtn.innerText;
-    poSubmitBtn.disabled = true;
-    poSubmitBtn.innerText = "Menyimpan...";
+    setAdminBtnLoading(poSubmitBtn, true, "Menyimpan...");
 
     try {
         const isOpen = poStatusCache && poStatusCache.isOpen === true && currentPOData && currentPOData.id;
@@ -6642,14 +6924,16 @@ async function handlePOSubmit(e) {
             selectedReferralPoId = null;
             selectedViewPoId = result.po?.id || null;
         }
+        setAdminBtnLoading(poSubmitBtn, false);
         await loadPOSettings();
 
     } catch (err) {
         console.error("Submit PO error:", err);
         showPOStatusMsg("Gagal terhubung ke server.", "error");
     } finally {
-        poSubmitBtn.disabled = false;
-        poSubmitBtn.innerText = origBtnText;
+        if (poSubmitBtn && poSubmitBtn._isAdminLoading) {
+            setAdminBtnLoading(poSubmitBtn, false);
+        }
     }
 }
 
@@ -6657,10 +6941,7 @@ async function handleClosePO() {
     const confirmed = confirm("Apakah Anda yakin ingin MENUTUP Pre-Order sekarang?\n\nSetelah ditutup, pengunjung website tidak dapat membuat pesanan baru.");
     if (!confirmed) return;
 
-    if (btnClosePo) {
-        btnClosePo.disabled = true;
-        btnClosePo.innerText = "Menutup PO...";
-    }
+    setAdminBtnLoading(btnClosePo, true, "Menutup PO...");
 
     try {
         const response = await fetch(`${API_BASE}/api/admin/po/close`, {
@@ -6686,10 +6967,7 @@ async function handleClosePO() {
         console.error("Close PO error:", err);
         alert("Gagal terhubung ke server.");
     } finally {
-        if (btnClosePo) {
-            btnClosePo.disabled = false;
-            btnClosePo.innerText = "Tutup batch sekarang";
-        }
+        setAdminBtnLoading(btnClosePo, false);
     }
 }
 
@@ -6716,14 +6994,42 @@ if (headerPoBadge) {
 let referralReportCache = null;
 let selectedReferralPoId = null;
 let userPickedReferralBatch = false;
+let referralViewMode = "batch";
+let selectedReferralMonth = "";
+let referralFetchSeq = 0;
 
+const referralPeriodTabs = document.getElementById("referral-period-tabs");
 const poReferralBatchSelect = document.getElementById("po-referral-batch-select");
+const poReferralMonthInput = document.getElementById("po-referral-month-input");
 const referralRefreshBtn = document.getElementById("referral-refresh-btn");
 const poReferralAddForm = document.getElementById("po-referral-add-form");
 const poReferralNewCodeInput = document.getElementById("po-referral-new-code");
 const poReferralNewOwnerInput = document.getElementById("po-referral-new-owner");
 const poReferralAddBtn = document.getElementById("po-referral-add-btn");
 const poReferralMsgEl = document.getElementById("po-referral-msg");
+const poRefPcsSubEl = document.getElementById("po-ref-pcs-sub");
+const poRefCommissionLabelEl = document.getElementById("po-ref-commission-label");
+const poReferralTierPillEl = document.getElementById("po-referral-tier-pill");
+const poReferralCardSubtitleEl = document.getElementById("po-referral-card-subtitle");
+const poReferralPcsColHeaderEl = document.getElementById("po-referral-pcs-col-header");
+const poReferralTierColHeaderEl = document.getElementById("po-referral-tier-col-header");
+
+function syncReferralModeUI() {
+    const isMonth = referralViewMode === "month";
+    document.querySelectorAll("[data-ref-period]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.refPeriod === referralViewMode);
+    });
+    if (poReferralBatchSelect) poReferralBatchSelect.hidden = isMonth;
+    if (poReferralMonthInput) {
+        poReferralMonthInput.hidden = !isMonth;
+        if (!poReferralMonthInput.value) {
+            poReferralMonthInput.value = selectedReferralMonth || getCurrentMonthString();
+        }
+        if (isMonth && !selectedReferralMonth) {
+            selectedReferralMonth = poReferralMonthInput.value || getCurrentMonthString();
+        }
+    }
+}
 
 function calculateReferralCommissionPct(totalPcs) {
     const pcs = Math.floor(Number(totalPcs || 0));
@@ -6745,16 +7051,236 @@ function showPOReferralMsg(msg, type) {
     }
 }
 
-async function loadPOReferrals(poPeriodId = null) {
+function computeReferralCommissionAmountJS(paidRev, pct) {
+    const rev = Math.max(0, Math.floor(Number(paidRev || 0)));
+    const p = Math.max(0, Math.floor(Number(pct || 0)));
+    return rev > 0 && p > 0 ? Math.floor((rev * p + 50) / 100) : 0;
+}
+
+function buildClientMonthlyReferralReport(legacyResult, ordersSource, targetMonth) {
+    const periods = Array.isArray(legacyResult?.periods) ? legacyResult.periods : [];
+    const periodMonthById = new Map();
+    const monthBatchesMap = new Map();
+
+    periods.forEach((p) => {
+        const pId = Number(p.id);
+        const openYm = p.tanggalBuka ? getLocalDateString(p.tanggalBuka).slice(0, 7) : "";
+        if (openYm) periodMonthById.set(pId, openYm);
+        if (openYm === targetMonth) {
+            monthBatchesMap.set(pId, {
+                id: pId,
+                batchName: p.batchName || `Batch PO #${String(pId).padStart(2, "0")}`,
+                status: p.status || "closed",
+                tanggalBuka: p.tanggalBuka || null,
+                tanggalTutup: p.tanggalTutup || null,
+                tanggalProduksi: p.tanggalProduksi || null
+            });
+        }
+    });
+
+    (ordersSource || []).forEach((o) => {
+        if (!o || o.poPeriodId == null) return;
+        const pId = Number(o.poPeriodId);
+        if (periodMonthById.has(pId)) return;
+        const orderYm = o.createdAt ? getLocalDateString(o.createdAt).slice(0, 7) : "";
+        if (orderYm === targetMonth && !monthBatchesMap.has(pId)) {
+            monthBatchesMap.set(pId, {
+                id: pId,
+                batchName: o.poBatchName || `Batch PO #${String(pId).padStart(2, "0")}`,
+                status: "closed",
+                tanggalBuka: null,
+                tanggalTutup: null,
+                tanggalProduksi: null
+            });
+        }
+    });
+
+    const monthBatches = [...monthBatchesMap.values()].sort((a, b) => Number(a.id) - Number(b.id));
+    const monthPoIdSet = new Set(monthBatches.map((b) => Number(b.id)));
+    const batchNameById = new Map(monthBatches.map((b) => [Number(b.id), b.batchName]));
+
+    const perCodeBatchMap = new Map();
+    const displayCodeByKey = new Map();
+
+    (ordersSource || []).forEach((o) => {
+        if (!o || o.poPeriodId == null || !monthPoIdSet.has(Number(o.poPeriodId))) return;
+        const rawCode = String(o.referralCode || "").trim();
+        if (!rawCode) return;
+        const key = rawCode.toLowerCase();
+        if (!displayCodeByKey.has(key)) displayCodeByKey.set(key, rawCode);
+
+        const isPaid = o.status === "success" || o.status === "finished";
+        const isPending = o.status === "pending";
+        if (!isPaid && !isPending) return;
+
+        const poId = Number(o.poPeriodId);
+        if (!perCodeBatchMap.has(key)) perCodeBatchMap.set(key, new Map());
+        const byBatch = perCodeBatchMap.get(key);
+        if (!byBatch.has(poId)) {
+            byBatch.set(poId, {
+                poPeriodId: poId,
+                batchName: batchNameById.get(poId) || `Batch PO #${poId}`,
+                paidOrdersCount: 0,
+                paidPcs: 0,
+                paidRevenue: 0,
+                pendingOrdersCount: 0,
+                pendingPcs: 0
+            });
+        }
+        const agg = byBatch.get(poId);
+        const pcs = (o.items || []).reduce((sum, it) => sum + Math.max(0, Number(it.quantity || 0)), 0);
+        const pureRev = o.itemsSubtotal != null
+            ? Math.max(0, Number(o.itemsSubtotal || 0))
+            : Math.max(0, Number(o.total || 0) - Number(o.shippingCost || 0) - Number(o.packagingFee || 0));
+        if (isPaid) {
+            agg.paidOrdersCount += 1;
+            agg.paidPcs += pcs;
+            agg.paidRevenue += pureRev;
+        } else if (isPending) {
+            agg.pendingOrdersCount += 1;
+            agg.pendingPcs += pcs;
+        }
+    });
+
+    const rows = [];
+    const seenKeys = new Set();
+
+    function buildMonthlyRow(baseMeta, isDeleted) {
+        const key = String(baseMeta.code || "").trim().toLowerCase();
+        const byBatch = perCodeBatchMap.get(key);
+        const batchList = byBatch
+            ? [...byBatch.values()].sort((a, b) => Number(a.poPeriodId) - Number(b.poPeriodId))
+            : [];
+        const breakdown = [];
+        let paidOrdersSum = 0;
+        let paidPcsSum = 0;
+        let paidRevSum = 0;
+        let commSum = 0;
+        let pendingOrdersSum = 0;
+        let pendingPcsSum = 0;
+
+        batchList.forEach((b) => {
+            paidOrdersSum += b.paidOrdersCount;
+            paidPcsSum += b.paidPcs;
+            paidRevSum += b.paidRevenue;
+            pendingOrdersSum += b.pendingOrdersCount;
+            pendingPcsSum += b.pendingPcs;
+            if (b.paidOrdersCount > 0 || b.paidPcs > 0) {
+                const pct = calculateReferralCommissionPct(b.paidPcs);
+                const commAmt = computeReferralCommissionAmountJS(b.paidRevenue, pct);
+                commSum += commAmt;
+                breakdown.push({
+                    poPeriodId: b.poPeriodId,
+                    batchName: b.batchName,
+                    paidOrdersCount: b.paidOrdersCount,
+                    paidPcs: b.paidPcs,
+                    paidRevenue: b.paidRevenue,
+                    commissionPct: pct,
+                    commissionAmount: commAmt
+                });
+            }
+        });
+
+        const activeBatchCount = breakdown.length;
+        const singlePct = activeBatchCount === 1
+            ? breakdown[0].commissionPct
+            : (paidPcsSum <= 0 ? 0 : null);
+
+        return {
+            id: baseMeta.id != null ? baseMeta.id : null,
+            code: baseMeta.code,
+            ownerName: baseMeta.ownerName || baseMeta.code,
+            isActive: Boolean(baseMeta.isActive),
+            isDeleted: Boolean(isDeleted),
+            createdAt: baseMeta.createdAt || null,
+            paidOrdersCount: paidOrdersSum,
+            paidPcs: paidPcsSum,
+            paidRevenue: paidRevSum,
+            commissionPct: singlePct,
+            commissionAmount: commSum,
+            activeBatchCount,
+            batchBreakdown: breakdown,
+            nextTierInfo: null,
+            pendingOrdersCount: pendingOrdersSum,
+            pendingPcs: pendingPcsSum
+        };
+    }
+
+    (legacyResult?.referrals || []).forEach((r) => {
+        const key = String(r.code || "").trim().toLowerCase();
+        if (!key || seenKeys.has(key)) return;
+        if (r.isDeleted && !perCodeBatchMap.has(key)) return;
+        seenKeys.add(key);
+        rows.push(buildMonthlyRow(r, Boolean(r.isDeleted)));
+    });
+
+    perCodeBatchMap.forEach((_val, key) => {
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        const disp = displayCodeByKey.get(key) || key;
+        rows.push(buildMonthlyRow({ id: null, code: disp, ownerName: disp, isActive: false }, true));
+    });
+
+    rows.sort((a, b) => (
+        ((a.isActive ? 0 : 1) - (b.isActive ? 0 : 1))
+        || (b.paidPcs - a.paidPcs)
+        || (b.paidRevenue - a.paidRevenue)
+        || ((a.id != null ? a.id : 999999) - (b.id != null ? b.id : 999999))
+        || String(a.code).toLowerCase().localeCompare(String(b.code).toLowerCase())
+    ));
+
+    const totals = {
+        paidOrdersCount: rows.reduce((s, r) => s + r.paidOrdersCount, 0),
+        paidPcs: rows.reduce((s, r) => s + r.paidPcs, 0),
+        paidRevenue: rows.reduce((s, r) => s + r.paidRevenue, 0),
+        totalCommission: rows.reduce((s, r) => s + r.commissionAmount, 0),
+        pendingOrdersCount: rows.reduce((s, r) => s + r.pendingOrdersCount, 0),
+        pendingPcs: rows.reduce((s, r) => s + r.pendingPcs, 0)
+    };
+
+    return {
+        success: true,
+        mode: "month",
+        selectedMonth: targetMonth,
+        selectedPoPeriodId: null,
+        monthBatches,
+        periods,
+        referrals: rows,
+        totals
+    };
+}
+
+async function loadPOReferrals(poPeriodId = null, modeOverride = null) {
     const tbody = document.getElementById("po-referral-tbody");
     const token = getToken();
     if (!token) return;
 
+    const activeMode = (modeOverride || referralViewMode || "batch") === "month" ? "month" : "batch";
+    referralViewMode = activeMode;
+    const mySeq = ++referralFetchSeq;
+    syncReferralModeUI();
+
     try {
-        const qs = poPeriodId != null && poPeriodId !== "" ? `?poPeriodId=${encodeURIComponent(poPeriodId)}` : "";
+        let qs = "";
+        let targetMonth = selectedReferralMonth;
+        if (activeMode === "month") {
+            targetMonth = (
+                (poReferralMonthInput && poReferralMonthInput.value)
+                || selectedReferralMonth
+                || getCurrentMonthString()
+            );
+            selectedReferralMonth = targetMonth;
+            if (poReferralMonthInput && !poReferralMonthInput.value) {
+                poReferralMonthInput.value = targetMonth;
+            }
+            qs = `?mode=month&month=${encodeURIComponent(targetMonth)}`;
+        } else if (poPeriodId != null && poPeriodId !== "") {
+            qs = `?poPeriodId=${encodeURIComponent(poPeriodId)}`;
+        }
         const response = await fetch(`${API_BASE}/api/admin/referrals${qs}`, {
             headers: { "Authorization": `Bearer ${token}` }
         });
+        if (mySeq !== referralFetchSeq) return;
 
         if (response.status === 401) {
             clearToken();
@@ -6763,6 +7289,7 @@ async function loadPOReferrals(poPeriodId = null) {
         }
 
         const result = await response.json();
+        if (mySeq !== referralFetchSeq) return;
         if (!response.ok || !result.success) {
             if (tbody) {
                 tbody.innerHTML = `<tr><td colspan="8" class="empty-state-sm">${escapeHtml(result.message || "Gagal memuat data referral.")}</td></tr>`;
@@ -6770,13 +7297,50 @@ async function loadPOReferrals(poPeriodId = null) {
             return;
         }
 
-        referralReportCache = result;
-        if (result.selectedPoPeriodId != null) {
-            selectedReferralPoId = result.selectedPoPeriodId;
+        let finalReport = result;
+        if (activeMode === "month") {
+            referralViewMode = "month";
+            if (result.mode === "month") {
+                if (result.selectedMonth) {
+                    selectedReferralMonth = result.selectedMonth;
+                    if (poReferralMonthInput) poReferralMonthInput.value = result.selectedMonth;
+                }
+            } else {
+                let ordersSource = Array.isArray(allOrders) ? allOrders : [];
+                if (ordersSource.length === 0) {
+                    try {
+                        const ordersResp = await fetch(`${API_BASE}/api/orders`, {
+                            headers: { "Authorization": `Bearer ${token}` }
+                        });
+                        if (mySeq !== referralFetchSeq) return;
+                        if (ordersResp.ok) {
+                            const ordersJson = await ordersResp.json();
+                            if (mySeq !== referralFetchSeq) return;
+                            const fetchedList = ordersJson.orders || (Array.isArray(ordersJson) ? ordersJson : []);
+                            if (fetchedList.length > 0) {
+                                allOrders = fetchedList;
+                                ordersSource = fetchedList;
+                            }
+                        }
+                    } catch (_ordersErr) {
+                        // Lanjut dengan ordersSource yang tersedia
+                    }
+                }
+                finalReport = buildClientMonthlyReferralReport(result, ordersSource, targetMonth);
+            }
+        } else {
+            referralViewMode = "batch";
+            if (result.selectedPoPeriodId != null) {
+                selectedReferralPoId = result.selectedPoPeriodId;
+            }
         }
-        renderPOReferralSection(result);
+
+        referralReportCache = finalReport;
+        syncReferralModeUI();
+        renderPOReferralSection(finalReport);
 
     } catch (err) {
+        if (mySeq !== referralFetchSeq) return;
         console.error("Load PO referrals error:", err);
         if (tbody) {
             tbody.innerHTML = `<tr><td colspan="8" class="empty-state-sm">Gagal terhubung ke server untuk memuat rekap referral.</td></tr>`;
@@ -6786,14 +7350,16 @@ async function loadPOReferrals(poPeriodId = null) {
 
 function renderPOReferralSection(report) {
     if (!report) return;
+    const isMonthMode = (report.mode || referralViewMode) === "month";
     const periods = Array.isArray(report.periods) ? report.periods : [];
+    const monthBatches = Array.isArray(report.monthBatches) ? report.monthBatches : [];
     const rows = Array.isArray(report.referrals) ? report.referrals : [];
     const totals = report.totals || {};
 
     if (poReferralBatchSelect) {
         if (periods.length === 0) {
             poReferralBatchSelect.innerHTML = `<option value="">Belum ada periode PO</option>`;
-            poReferralBatchSelect.disabled = true;
+            poReferralBatchSelect.disabled = !isMonthMode;
         } else {
             poReferralBatchSelect.disabled = false;
             const activePoId = report.selectedPoPeriodId != null ? String(report.selectedPoPeriodId) : String(periods[0].id);
@@ -6805,13 +7371,44 @@ function renderPOReferralSection(report) {
         }
     }
 
-    setText("po-ref-paid-orders", String(totals.paidOrdersCount || 0));
-    setText(
-        "po-ref-pending-orders-sub",
-        (totals.pendingOrdersCount || 0) > 0
-            ? `+ ${totals.pendingOrdersCount} pending (${totals.pendingPcs || 0} pcs)`
-            : "Status Lunas & Finish batch ini"
-    );
+    if (isMonthMode) {
+        const monthText = formatMonthLabelID(report.selectedMonth || selectedReferralMonth || getCurrentMonthString());
+        setText("po-ref-paid-orders", String(totals.paidOrdersCount || 0));
+        setText(
+            "po-ref-pending-orders-sub",
+            (totals.pendingOrdersCount || 0) > 0
+                ? `+ ${totals.pendingOrdersCount} pending (${totals.pendingPcs || 0} pcs)`
+                : `Status Lunas & Finish (${monthText})`
+        );
+        if (poRefPcsSubEl) poRefPcsSubEl.innerText = "Akumulasi pcs bulan terpilih";
+        if (poRefCommissionLabelEl) poRefCommissionLabelEl.innerText = "Total Komisi Bulan Ini";
+        if (poReferralTierPillEl) {
+            poReferralTierPillEl.innerText = `${monthText} · ${monthBatches.length} Batch PO`;
+        }
+        if (poReferralCardSubtitleEl) {
+            poReferralCardSubtitleEl.innerText = monthBatches.length > 0
+                ? `Rekap penjumlahan komisi tiap batch pada ${monthText}: ${monthBatches.map((b) => b.batchName).join(", ")}.`
+                : `Belum ada Batch PO yang tercatat pada bulan ${monthText}.`;
+        }
+        if (poReferralPcsColHeaderEl) poReferralPcsColHeaderEl.innerText = "PCS BULAN INI";
+        if (poReferralTierColHeaderEl) poReferralTierColHeaderEl.innerText = "RINCIAN TIER PER BATCH";
+    } else {
+        setText("po-ref-paid-orders", String(totals.paidOrdersCount || 0));
+        setText(
+            "po-ref-pending-orders-sub",
+            (totals.pendingOrdersCount || 0) > 0
+                ? `+ ${totals.pendingOrdersCount} pending (${totals.pendingPcs || 0} pcs)`
+                : "Status Lunas & Finish batch ini"
+        );
+        if (poRefPcsSubEl) poRefPcsSubEl.innerText = "Menentukan persen tier batch";
+        if (poRefCommissionLabelEl) poRefCommissionLabelEl.innerText = "Total Komisi Batch Ini";
+        if (poReferralTierPillEl) poReferralTierPillEl.innerText = "Tier Pembulatan 1%-5%";
+        if (poReferralCardSubtitleEl) {
+            poReferralCardSubtitleEl.innerText = "Tambah kode baru, aktifkan/nonaktifkan kode, dan lihat rincian gaji per kode pada Batch PO terpilih.";
+        }
+        if (poReferralPcsColHeaderEl) poReferralPcsColHeaderEl.innerText = "PCS BATCH INI";
+        if (poReferralTierColHeaderEl) poReferralTierColHeaderEl.innerText = "TIER KOMISI";
+    }
     setText("po-ref-paid-pcs", `${totals.paidPcs || 0} pcs`);
     setText("po-ref-paid-revenue", formatRupiah(totals.paidRevenue || 0));
     setText("po-ref-total-commission", formatRupiah(totals.totalCommission || 0));
@@ -6831,7 +7428,6 @@ function renderPOReferralSection(report) {
         const pct = Number(r.commissionPct != null ? r.commissionPct : calculateReferralCommissionPct(paidPcs));
         const paidRev = Number(r.paidRevenue || 0);
         const commAmt = Number(r.commissionAmount != null ? r.commissionAmount : Math.round(paidRev * pct / 100));
-        const nextLabel = r.nextTierInfo?.label || (pct >= 5 ? "Maksimal 5%" : "-");
         const ownerDiffers = r.ownerName && r.ownerName.toLowerCase() !== String(r.code || "").toLowerCase();
 
         const statusBadge = r.isDeleted
@@ -6843,6 +7439,29 @@ function renderPOReferralSection(report) {
         const orderSub = (r.pendingOrdersCount || 0) > 0
             ? `<div class="text-muted-sm mt-4">+ ${r.pendingOrdersCount} pending (${r.pendingPcs || 0} pcs)</div>`
             : "";
+
+        let tierCellHtml = "";
+        if (isMonthMode) {
+            const breakdown = Array.isArray(r.batchBreakdown) ? r.batchBreakdown : [];
+            const activeBatchCount = Number(r.activeBatchCount != null ? r.activeBatchCount : breakdown.length);
+            const summaryBadge = `<span class="badge-pill ${activeBatchCount > 0 ? "badge-gold" : "badge-neutral"}">${activeBatchCount} Batch</span>`;
+            const breakdownHtml = breakdown.length > 0
+                ? `<div class="po-ref-month-breakdown">${breakdown.map((b) => `
+                    <div class="po-ref-month-batch-item">
+                        <span class="po-ref-month-batch-name">${escapeHtml(b.batchName || `Batch PO #${b.poPeriodId}`)}</span>
+                        <span class="po-ref-month-batch-meta">${Number(b.paidPcs || 0)} pcs (${Number(b.commissionPct || 0)}%)</span>
+                        <span class="po-ref-month-batch-comm">${formatRupiah(b.commissionAmount || 0)}</span>
+                    </div>
+                `).join("")}</div>`
+                : `<div class="text-muted-sm mt-4">Belum ada penjualan bulan ini</div>`;
+            tierCellHtml = `${summaryBadge}${breakdownHtml}`;
+        } else {
+            const nextLabel = r.nextTierInfo?.label || (pct >= 5 ? "Maksimal 5%" : "-");
+            tierCellHtml = `
+                <span class="badge-pill ${pct > 0 ? "badge-gold" : "badge-neutral"}">${pct}%</span>
+                <div class="text-muted-sm mt-4">${escapeHtml(nextLabel)}</div>
+            `;
+        }
 
         const actionCell = (readOnly || r.id == null)
             ? `<span class="text-muted-sm">-</span>`
@@ -6875,10 +7494,7 @@ function renderPOReferralSection(report) {
                     ${orderSub}
                 </td>
                 <td class="align-right"><strong>${paidPcs} pcs</strong></td>
-                <td>
-                    <span class="badge-pill ${pct > 0 ? "badge-gold" : "badge-neutral"}">${pct}%</span>
-                    <div class="text-muted-sm mt-4">${escapeHtml(nextLabel)}</div>
-                </td>
+                <td>${tierCellHtml}</td>
                 <td class="align-right">${formatRupiah(paidRev)}</td>
                 <td class="align-right"><strong class="text-green">${formatRupiah(commAmt)}</strong></td>
                 <td class="align-right">${actionCell}</td>
@@ -7008,24 +7624,652 @@ async function handleDeleteReferral(btn) {
     }
 }
 
+document.querySelectorAll("[data-ref-period]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+        const nextMode = btn.dataset.refPeriod === "month" ? "month" : "batch";
+        if (referralViewMode === nextMode && referralReportCache && (referralReportCache.mode || "batch") === nextMode) {
+            return;
+        }
+        referralViewMode = nextMode;
+        syncReferralModeUI();
+        loadPOReferrals(
+            nextMode === "batch" ? (userPickedReferralBatch ? selectedReferralPoId : null) : null,
+            nextMode
+        );
+    });
+});
+
 if (poReferralBatchSelect) {
     poReferralBatchSelect.addEventListener("change", () => {
         const val = poReferralBatchSelect.value ? Number(poReferralBatchSelect.value) : null;
         selectedReferralPoId = Number.isFinite(val) ? val : null;
         userPickedReferralBatch = true;
-        loadPOReferrals(selectedReferralPoId);
+        referralViewMode = "batch";
+        syncReferralModeUI();
+        loadPOReferrals(selectedReferralPoId, "batch");
+    });
+}
+
+if (poReferralMonthInput) {
+    poReferralMonthInput.addEventListener("change", () => {
+        selectedReferralMonth = poReferralMonthInput.value || getCurrentMonthString();
+        referralViewMode = "month";
+        syncReferralModeUI();
+        loadPOReferrals(null, "month");
     });
 }
 
 if (referralRefreshBtn) {
     referralRefreshBtn.addEventListener("click", () => {
-        loadPOReferrals(userPickedReferralBatch ? selectedReferralPoId : null);
+        if (referralViewMode === "month") {
+            loadPOReferrals(null, "month");
+        } else {
+            loadPOReferrals(userPickedReferralBatch ? selectedReferralPoId : null, "batch");
+        }
     });
 }
 
 if (poReferralAddForm) {
     poReferralAddForm.addEventListener("submit", handleCreateReferral);
 }
+
+/* =========================
+   EKSPEDISI & BITESHIP ADMIN OPS
+   ========================= */
+
+let shippingOpsSelectedPoId = "active";
+let shippingUserPickedPo = false;
+let adminShipLeafletPromise = null;
+let adminShipLeafletMap = null;
+let adminShipLeafletMarker = null;
+let adminOriginAreaTimer = null;
+let cachedSkuWeightsList = [];
+
+function getAdminShipmentStatusInfo(status) {
+    const map = {
+        awaiting_payment: { label: "Menunggu Bayar", cls: "badge-neutral" },
+        ready_to_book: { label: "Siap Terbit Resi", cls: "badge-gold" },
+        confirmed: { label: "Booking Dibuat", cls: "badge-green" },
+        waybill_issued: { label: "Resi Terbit", cls: "badge-green" },
+        allocated: { label: "Kurir Dialokasikan", cls: "badge-green" },
+        picking_up: { label: "Kurir Jemput", cls: "badge-green" },
+        picked: { label: "Paket Dijemput", cls: "badge-green" },
+        dropping_off: { label: "Dikirim ke Tujuan", cls: "badge-green" },
+        delivered: { label: "Terkirim", cls: "badge-green" },
+        on_hold: { label: "Kendala Kurir", cls: "badge-danger" },
+        booking_failed: { label: "Booking Gagal - Coba Lagi", cls: "badge-danger" },
+        failed_booking: { label: "Booking Gagal - Coba Lagi", cls: "badge-danger" },
+        returned: { label: "Retur", cls: "badge-danger" },
+        cancelled: { label: "Dibatalkan", cls: "badge-neutral" }
+    };
+    return map[String(status || "").toLowerCase()] || { label: String(status || "-"), cls: "badge-neutral" };
+}
+
+function showShippingOpsStatus(message, type = "") {
+    const el = document.getElementById("shipping-ops-status-msg");
+    if (!el) return;
+    if (!message) {
+        el.hidden = true;
+        el.innerText = "";
+        el.className = "shipping-ops-status";
+        return;
+    }
+    el.hidden = false;
+    el.innerText = message;
+    el.className = "shipping-ops-status" + (type ? " " + type : "");
+}
+
+function populateShippingOpsPoSelect(selectedPoId = null) {
+    const sel = document.getElementById("shipping-ops-po-select");
+    if (!sel || typeof getPOHistoryWithCurrent !== "function") return;
+    const periods = getPOHistoryWithCurrent();
+    if (!periods || periods.length === 0) {
+        sel.innerHTML = `<option value="active">Batch PO Aktif</option>`;
+        return;
+    }
+    const opts = periods.map((p) => {
+        const tag = p.status === "open" ? "Aktif" : "Ditutup";
+        return `<option value="${escapeHtml(String(p.id))}">${escapeHtml(p.batchName || `Batch PO #${p.id}`)} (${tag})</option>`;
+    });
+    sel.innerHTML = opts.join("");
+    const targetVal = selectedPoId != null && selectedPoId !== "" && selectedPoId !== "active"
+        ? String(selectedPoId)
+        : String(periods[0].id);
+    if (periods.some((p) => String(p.id) === targetVal)) {
+        sel.value = targetVal;
+        shippingOpsSelectedPoId = targetVal;
+    } else {
+        sel.value = String(periods[0].id);
+        shippingOpsSelectedPoId = sel.value;
+    }
+}
+
+async function loadShippingDepositSummary() {
+    const cardEl = document.getElementById("shipping-ops-card");
+    if (!cardEl) return;
+
+    populateShippingOpsPoSelect(shippingUserPickedPo ? shippingOpsSelectedPoId : null);
+    const poParam = shippingOpsSelectedPoId || "active";
+
+    try {
+        const res = await fetch(`${API_BASE}/api/admin/shipping/deposit-summary?poPeriodId=${encodeURIComponent(poParam)}`, {
+            headers: { "Authorization": `Bearer ${getToken()}` }
+        });
+        if (res.status === 401) {
+            clearToken();
+            showLoginView();
+            return;
+        }
+        const data = await res.json();
+        if (!res.ok || !data.success) return;
+
+        if (data.poPeriodId != null && !shippingUserPickedPo) {
+            shippingOpsSelectedPoId = String(data.poPeriodId);
+            populateShippingOpsPoSelect(shippingOpsSelectedPoId);
+        }
+
+        setText("shipping-ops-batch-name", data.poBatchName || "Batch PO");
+        setText("shipping-kpi-deposit-needed", formatRupiah(data.totalDepositNeeded || 0));
+        setText("shipping-kpi-ready-count", String(data.readyToBookCount || 0));
+        setText("shipping-kpi-issued-count", String(data.waybillIssuedCount || 0));
+        setText("shipping-kpi-pending-count", String(data.awaitingPaymentCount || 0));
+
+        const bookBtn = document.getElementById("shipping-batch-book-btn");
+        if (bookBtn) {
+            bookBtn.disabled = isInvestorRole() || Number(data.readyToBookCount || 0) <= 0;
+        }
+        const printBtn = document.getElementById("shipping-batch-print-btn");
+        if (printBtn) {
+            const printableCount = Number(data.readyToBookCount || 0) + Number(data.waybillIssuedCount || 0);
+            printBtn.disabled = printableCount <= 0;
+        }
+    } catch (err) {
+        console.error("Load shipping deposit summary error:", err);
+    }
+}
+
+async function handleBatchBookShipments() {
+    if (isInvestorRole()) return;
+    const sel = document.getElementById("shipping-ops-po-select");
+    const poIdVal = (sel && sel.value) || shippingOpsSelectedPoId;
+    if (!poIdVal || poIdVal === "active" || poIdVal === "all") {
+        showShippingOpsStatus("Pilih 1 Batch PO spesifik sebelum menerbitkan resi massal.", "error");
+        return;
+    }
+
+    const readyText = document.getElementById("shipping-kpi-ready-count")?.innerText || "0";
+    const depositText = document.getElementById("shipping-kpi-deposit-needed")?.innerText || "Rp0";
+    if (!confirm(`Terbitkan resi Biteship untuk ${readyText} pesanan lunas di batch ini?\n\nPastikan saldo Biteship Anda minimal ${depositText}. Pesanan pada batch sebelumnya atau yang sudah ber-resi tidak akan terpesan ulang.`)) {
+        return;
+    }
+
+    const btn = document.getElementById("shipping-batch-book-btn");
+    setAdminBtnLoading(btn, true, "Memproses Booking...");
+    showShippingOpsStatus("Sedang memesan kurir Biteship per pesanan untuk batch ini...");
+
+    try {
+        const res = await fetch(`${API_BASE}/api/admin/shipping/batch-book`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${getToken()}`
+            },
+            body: JSON.stringify({ poPeriodId: Number(poIdVal) })
+        });
+        const result = await res.json();
+        if (res.status === 402 || result.errorCode === "insufficient_balance") {
+            showShippingOpsStatus(result.message || "Saldo Biteship tidak mencukupi. Top up lalu ulangi.", "error");
+        } else if (!res.ok || !result.success) {
+            showShippingOpsStatus(result.message || "Gagal menerbitkan resi batch.", "error");
+        } else {
+            showShippingOpsStatus(result.message || "Resi batch berhasil diproses.", result.stoppedForInsufficientBalance ? "error" : "success");
+        }
+        setAdminBtnLoading(btn, false);
+        await loadOrders();
+        await loadShippingDepositSummary();
+    } catch (err) {
+        console.error("Batch book error:", err);
+        showShippingOpsStatus("Gagal terhubung ke server saat booking resi.", "error");
+    } finally {
+        if (btn && btn._isAdminLoading) {
+            setAdminBtnLoading(btn, false);
+        }
+    }
+}
+
+function openShippingLabelsWindow({ orderId = null, poPeriodId = null } = {}) {
+    if (typeof window.open !== "function") return;
+    const token = getToken();
+    const qs = new URLSearchParams();
+    if (orderId) qs.set("orderId", orderId);
+    else if (poPeriodId) qs.set("poPeriodId", String(poPeriodId));
+    if (token) qs.set("token", token);
+    window.open(`${API_BASE}/api/admin/shipping/labels?${qs.toString()}`, "_blank", "noopener");
+}
+
+async function handleOrderShipmentAction(order, action, btnEl) {
+    if (!order || !order.orderId) return;
+    if (action === "print") {
+        openShippingLabelsWindow({ orderId: order.orderId });
+        return;
+    }
+    if (isInvestorRole() && (action === "book" || action === "cancel")) return;
+    if (action === "cancel" && !confirm(`Batalkan booking/resi kurir untuk pesanan ${order.orderId} di Biteship?`)) {
+        return;
+    }
+
+    const endpointMap = {
+        book: `${API_BASE}/api/admin/shipping/orders/${encodeURIComponent(order.orderId)}/book`,
+        cancel: `${API_BASE}/api/admin/shipping/orders/${encodeURIComponent(order.orderId)}/cancel`,
+        sync: `${API_BASE}/api/admin/shipping/orders/${encodeURIComponent(order.orderId)}/sync`
+    };
+    const url = endpointMap[action];
+    if (!url) return;
+
+    setAdminBtnLoading(btnEl, true, "Memproses...");
+
+    try {
+        const res = await fetch(url, {
+            method: "POST",
+            headers: { "Authorization": `Bearer ${getToken()}` }
+        });
+        const result = await res.json();
+        if (!res.ok || !result.success) {
+            showToast(result.message || "Gagal memproses aksi pengiriman.", "error");
+        } else {
+            showToast(result.message || "Aksi pengiriman berhasil.", "success");
+        }
+        await loadOrders();
+        const fresh = allOrders.find((o) => o.orderId === order.orderId);
+        if (fresh && selectedInlineOrderId === order.orderId) {
+            renderOrderDetailPage(fresh);
+        }
+    } catch (err) {
+        console.error("Order shipment action error:", err);
+        showToast("Gagal terhubung ke server.", "error");
+    } finally {
+        setAdminBtnLoading(btnEl, false);
+    }
+}
+
+function ensureAdminShippingLeafletLoaded() {
+    if (typeof window !== "undefined" && typeof window.L !== "undefined") {
+        return Promise.resolve(window.L);
+    }
+    if (typeof document === "undefined" || !document.head || typeof document.head.appendChild !== "function") {
+        return Promise.resolve(null);
+    }
+    if (adminShipLeafletPromise) return adminShipLeafletPromise;
+
+    adminShipLeafletPromise = new Promise((resolve) => {
+        try {
+            if (!document.querySelector('link[data-leaflet-css="1"]')) {
+                const link = document.createElement("link");
+                link.setAttribute("data-leaflet-css", "1");
+                link.rel = "stylesheet";
+                link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+                document.head.appendChild(link);
+            }
+            const existing = document.querySelector('script[data-leaflet-js="1"]');
+            if (existing) {
+                if (typeof window !== "undefined" && typeof window.L !== "undefined") {
+                    resolve(window.L);
+                    return;
+                }
+                existing.addEventListener("load", () => resolve(typeof L !== "undefined" ? L : null), { once: true });
+                existing.addEventListener("error", () => resolve(null), { once: true });
+                return;
+            }
+            const sc = document.createElement("script");
+            sc.setAttribute("data-leaflet-js", "1");
+            sc.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+            sc.async = true;
+            sc.onload = () => resolve(typeof L !== "undefined" ? L : null);
+            sc.onerror = () => resolve(null);
+            document.head.appendChild(sc);
+        } catch (_e) {
+            resolve(null);
+        }
+    });
+    return adminShipLeafletPromise;
+}
+
+function initOrMoveAdminOriginMap(lat, lng) {
+    const mapContainer = document.getElementById("ship-origin-pin-map");
+    if (!mapContainer || Number.isNaN(Number(lat)) || Number.isNaN(Number(lng))) return;
+    const numLat = Number(lat);
+    const numLng = Number(lng);
+
+    ensureAdminShippingLeafletLoaded().then((Leaflet) => {
+        if (!Leaflet || !mapContainer) return;
+        if (!adminShipLeafletMap) {
+            adminShipLeafletMap = Leaflet.map(mapContainer, { zoomControl: true }).setView([numLat, numLng], 15);
+            Leaflet.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                maxZoom: 19,
+                attribution: "&copy; OpenStreetMap"
+            }).addTo(adminShipLeafletMap);
+            adminShipLeafletMarker = Leaflet.marker([numLat, numLng], { draggable: !isInvestorRole() }).addTo(adminShipLeafletMap);
+            adminShipLeafletMarker.on("dragend", () => {
+                const pos = adminShipLeafletMarker.getLatLng();
+                const latEl = document.getElementById("ship-origin-lat");
+                const lngEl = document.getElementById("ship-origin-lng");
+                if (latEl) latEl.value = pos.lat.toFixed(6);
+                if (lngEl) lngEl.value = pos.lng.toFixed(6);
+            });
+        } else {
+            adminShipLeafletMap.setView([numLat, numLng], 15);
+            if (adminShipLeafletMarker) adminShipLeafletMarker.setLatLng([numLat, numLng]);
+        }
+        setTimeout(() => {
+            if (adminShipLeafletMap && typeof adminShipLeafletMap.invalidateSize === "function") {
+                adminShipLeafletMap.invalidateSize();
+            }
+        }, 140);
+    });
+}
+
+function renderSkuWeightsTable(rows) {
+    const tbody = document.getElementById("sku-weight-tbody");
+    if (!tbody) return;
+    cachedSkuWeightsList = Array.isArray(rows) ? rows : [];
+    if (cachedSkuWeightsList.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="empty-state-sm">Memuat data 6 SKU...</td></tr>`;
+        return;
+    }
+    const readOnlyAttr = isInvestorRole() ? "disabled" : "";
+    tbody.innerHTML = cachedSkuWeightsList.map((sku) => `
+        <tr data-sku-key="${escapeHtml(sku.skuKey)}">
+            <td><strong>${escapeHtml(sku.displayName)}</strong></td>
+            <td class="align-right">
+                <input type="number" min="10" class="form-input sku-net-input" value="${Number(sku.netWeightGrams || 60)}" ${readOnlyAttr} style="max-width:96px;text-align:right;">
+            </td>
+            <td class="align-right">
+                <input type="number" min="10" class="form-input sku-gross-input" value="${Number(sku.grossWeightGrams || 75)}" ${readOnlyAttr} style="max-width:96px;text-align:right;">
+            </td>
+            <td class="align-right">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input type="checkbox" class="sku-cold-check" ${sku.requiresColdOrFast ? "checked" : ""} ${readOnlyAttr}>
+                    <span>${sku.requiresColdOrFast ? "Ya" : "Bebas"}</span>
+                </label>
+            </td>
+        </tr>
+    `).join("");
+}
+
+async function loadShippingSettings() {
+    const formEl = document.getElementById("shipping-settings-form");
+    if (!formEl) return;
+
+    try {
+        const res = await fetch(`${API_BASE}/api/admin/shipping/settings`, {
+            headers: { "Authorization": `Bearer ${getToken()}` }
+        });
+        if (res.status === 401) {
+            clearToken();
+            showLoginView();
+            return;
+        }
+        const data = await res.json();
+        if (!res.ok || !data.success) return;
+
+        const apiBadge = document.getElementById("ship-cfg-api-badge");
+        if (apiBadge) {
+            if (!data.apiConfigured) {
+                apiBadge.innerText = "API Key Belum Diset";
+                apiBadge.className = "badge-pill badge-neutral";
+            } else if (data.apiMode === "test") {
+                apiBadge.innerText = "Biteship Test Mode";
+                apiBadge.className = "badge-pill badge-gold";
+            } else {
+                apiBadge.innerText = "Biteship Live Aktif";
+                apiBadge.className = "badge-pill badge-green";
+            }
+        }
+        setText("ship-cfg-webhook-url", data.webhookUrl || DEFAULT_BITESHIP_WEBHOOK_URL);
+
+        const cfg = data.settings || {};
+        const setVal = (id, v) => {
+            const el = document.getElementById(id);
+            if (el) el.value = v != null ? String(v) : "";
+        };
+        setVal("ship-origin-name", cfg.originContactName || "");
+        setVal("ship-origin-phone", cfg.originContactPhone || "");
+        setVal("ship-origin-address", cfg.originAddress || "");
+        setVal("ship-origin-note", cfg.originNote || "");
+        setVal("ship-origin-area-id", cfg.originAreaId || "");
+        setVal("ship-origin-postal", cfg.originPostalCode || "41312");
+        setVal("ship-origin-lat", cfg.originLat != null ? cfg.originLat : -6.3227);
+        setVal("ship-origin-lng", cfg.originLng != null ? cfg.originLng : 107.3376);
+        setVal("ship-enabled-couriers", cfg.enabledCouriers || "gojek,grab,jne");
+        setVal("ship-reg-pack-fee", cfg.regularPackagingFee != null ? cfg.regularPackagingFee : 3000);
+        setVal("ship-cold-pack-fee", cfg.coldPackagingFee != null ? cfg.coldPackagingFee : 5000);
+        setVal("ship-tare-weight", cfg.tareWeightGrams != null ? cfg.tareWeightGrams : 80);
+        setVal("ship-cold-tare-weight", cfg.coldTareWeightGrams != null ? cfg.coldTareWeightGrams : 200);
+        setVal("ship-box-l", cfg.defaultBoxLength || 20);
+        setVal("ship-box-w", cfg.defaultBoxWidth || 15);
+        setVal("ship-box-h", cfg.defaultBoxHeight || 8);
+
+        renderSkuWeightsTable(data.skuWeights || []);
+        initOrMoveAdminOriginMap(cfg.originLat ?? -6.3227, cfg.originLng ?? 107.3376);
+    } catch (err) {
+        console.error("Load shipping settings error:", err);
+    }
+}
+
+async function searchAdminOriginAreas(query) {
+    const resultsEl = document.getElementById("ship-origin-area-results");
+    if (!resultsEl) return;
+    if (!query || query.trim().length < 3) {
+        resultsEl.hidden = true;
+        resultsEl.innerHTML = "";
+        return;
+    }
+    resultsEl.hidden = false;
+    resultsEl.innerHTML = `<div class="ship-area-option">Mencari kecamatan dapur...</div>`;
+    try {
+        const res = await fetch(`${API_BASE}/api/shipping/areas?q=${encodeURIComponent(query.trim())}`);
+        const data = await res.json();
+        const areas = Array.isArray(data.areas) ? data.areas : [];
+        if (!res.ok || !data.success || areas.length === 0) {
+            resultsEl.innerHTML = `<div class="ship-area-option">Wilayah tidak ditemukan.</div>`;
+            return;
+        }
+        resultsEl.innerHTML = "";
+        areas.forEach((area) => {
+            const areaIdVal = String(area.areaId || area.id || "");
+            const postalVal = String(area.postalCode || area.postal_code || "").replace(/\D/g, "");
+            const distLabel = area.district || area.administrative_division_level_3_name || "";
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "ship-area-option";
+            btn.innerText = area.name || `${distLabel}${postalVal ? ` (${postalVal})` : ""}`;
+            btn.addEventListener("click", () => {
+                const areaIdEl = document.getElementById("ship-origin-area-id");
+                const postalEl = document.getElementById("ship-origin-postal");
+                const searchEl = document.getElementById("ship-origin-area-search");
+                const latEl = document.getElementById("ship-origin-lat");
+                const lngEl = document.getElementById("ship-origin-lng");
+                if (areaIdEl) areaIdEl.value = areaIdVal;
+                if (postalEl && postalVal) postalEl.value = postalVal;
+                if (searchEl) searchEl.value = btn.innerText;
+                if (area.approxLat != null && latEl) latEl.value = area.approxLat;
+                if (area.approxLng != null && lngEl) lngEl.value = area.approxLng;
+                resultsEl.hidden = true;
+                initOrMoveAdminOriginMap(
+                    area.approxLat ?? Number(latEl?.value || -6.3227),
+                    area.approxLng ?? Number(lngEl?.value || 107.3376)
+                );
+            });
+            resultsEl.appendChild(btn);
+        });
+    } catch (_err) {
+        resultsEl.innerHTML = `<div class="ship-area-option">Gagal memuat pencarian area.</div>`;
+    }
+}
+
+async function saveShippingSettings(e) {
+    e.preventDefault();
+    if (isInvestorRole()) return;
+
+    const statusEl = document.getElementById("shipping-settings-status");
+    const submitBtn = document.getElementById("shipping-settings-submit");
+    const getVal = (id) => document.getElementById(id)?.value?.trim() || "";
+
+    const skuWeights = [];
+    const tbody = document.getElementById("sku-weight-tbody");
+    if (tbody) {
+        tbody.querySelectorAll("tr[data-sku-key]").forEach((tr) => {
+            skuWeights.push({
+                skuKey: tr.dataset.skuKey,
+                netWeightGrams: Number(tr.querySelector(".sku-net-input")?.value || 60),
+                grossWeightGrams: Number(tr.querySelector(".sku-gross-input")?.value || 75),
+                requiresColdOrFast: Boolean(tr.querySelector(".sku-cold-check")?.checked)
+            });
+        });
+    }
+
+    const payload = {
+        settings: {
+            originContactName: getVal("ship-origin-name"),
+            originContactPhone: getVal("ship-origin-phone"),
+            originAddress: getVal("ship-origin-address"),
+            originNote: getVal("ship-origin-note"),
+            originAreaId: getVal("ship-origin-area-id"),
+            originPostalCode: getVal("ship-origin-postal"),
+            originLat: Number(getVal("ship-origin-lat")),
+            originLng: Number(getVal("ship-origin-lng")),
+            enabledCouriers: getVal("ship-enabled-couriers") || "gojek,grab,jne",
+            regularPackagingFee: Number(getVal("ship-reg-pack-fee") || 0),
+            coldPackagingFee: Number(getVal("ship-cold-pack-fee") || 0),
+            tareWeightGrams: Number(getVal("ship-tare-weight") || 0),
+            coldTareWeightGrams: Number(getVal("ship-cold-tare-weight") || 0),
+            defaultBoxLength: Number(getVal("ship-box-l") || 20),
+            defaultBoxWidth: Number(getVal("ship-box-w") || 15),
+            defaultBoxHeight: Number(getVal("ship-box-h") || 8)
+        },
+        skuWeights
+    };
+
+    setAdminBtnLoading(submitBtn, true, "Menyimpan...");
+    if (statusEl) {
+        statusEl.innerText = "";
+        statusEl.className = "settings-status";
+    }
+
+    try {
+        const res = await fetch(`${API_BASE}/api/admin/shipping/settings`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${getToken()}`
+            },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            if (statusEl) {
+                statusEl.innerText = data.message || "Gagal menyimpan pengaturan pengiriman.";
+                statusEl.className = "settings-status error";
+            }
+            return;
+        }
+        renderSkuWeightsTable(data.skuWeights || []);
+        if (statusEl) {
+            statusEl.innerText = data.message || "Pengaturan pengiriman disimpan.";
+            statusEl.className = "settings-status success";
+        }
+    } catch (_err) {
+        if (statusEl) {
+            statusEl.innerText = "Gagal terhubung ke server.";
+            statusEl.className = "settings-status error";
+        }
+    } finally {
+        setAdminBtnLoading(submitBtn, false);
+        if (submitBtn) {
+            submitBtn.disabled = isInvestorRole();
+        }
+    }
+}
+
+bindClick("shipping-ops-refresh-btn", () => loadShippingDepositSummary());
+bindClick("shipping-batch-book-btn", () => handleBatchBookShipments());
+bindClick("shipping-batch-print-btn", () => {
+    const sel = document.getElementById("shipping-ops-po-select");
+    const poVal = (sel && sel.value) || shippingOpsSelectedPoId;
+    if (poVal && /^\d+$/.test(String(poVal))) {
+        openShippingLabelsWindow({ poPeriodId: Number(poVal) });
+    }
+});
+
+const shippingOpsPoSelect = document.getElementById("shipping-ops-po-select");
+if (shippingOpsPoSelect) {
+    shippingOpsPoSelect.addEventListener("change", () => {
+        shippingOpsSelectedPoId = shippingOpsPoSelect.value || "active";
+        shippingUserPickedPo = true;
+        showShippingOpsStatus("");
+        loadShippingDepositSummary();
+    });
+}
+
+const shipSettingsForm = document.getElementById("shipping-settings-form");
+if (shipSettingsForm) {
+    shipSettingsForm.addEventListener("submit", saveShippingSettings);
+}
+
+const shipOriginAreaInput = document.getElementById("ship-origin-area-search");
+if (shipOriginAreaInput) {
+    shipOriginAreaInput.addEventListener("input", () => {
+        if (adminOriginAreaTimer) clearTimeout(adminOriginAreaTimer);
+        adminOriginAreaTimer = setTimeout(() => {
+            searchAdminOriginAreas(shipOriginAreaInput.value);
+        }, 320);
+    });
+}
+
+["ship-origin-lat", "ship-origin-lng"].forEach((coordId) => {
+    const el = document.getElementById(coordId);
+    if (el) {
+        el.addEventListener("change", () => {
+            const la = Number(document.getElementById("ship-origin-lat")?.value);
+            const ln = Number(document.getElementById("ship-origin-lng")?.value);
+            if (!Number.isNaN(la) && !Number.isNaN(ln)) {
+                initOrMoveAdminOriginMap(la, ln);
+            }
+        });
+    }
+});
+
+const DEFAULT_BITESHIP_WEBHOOK_URL = `${API_BASE}/api/webhooks/biteship`;
+setText("ship-cfg-webhook-url", DEFAULT_BITESHIP_WEBHOOK_URL);
+
+function bindWebhookCopyPair(btnId, codeId, boxId, toastLabel) {
+    const btnEl = document.getElementById(btnId);
+    const codeEl = document.getElementById(codeId);
+    const boxEl = document.getElementById(boxId);
+    const triggerCopy = () => {
+        const txt = codeEl?.innerText || "";
+        copyAdminText(txt, {
+            triggerEl: btnEl,
+            boxEl,
+            toastLabel
+        });
+    };
+    if (btnEl) {
+        btnEl.addEventListener("click", triggerCopy);
+    }
+    if (codeEl) {
+        codeEl.addEventListener("click", triggerCopy);
+        codeEl.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                triggerCopy();
+            }
+        });
+    }
+}
+
+bindWebhookCopyPair("ship-cfg-copy-webhook-btn", "ship-cfg-webhook-url", "ship-cfg-webhook-box", "URL Webhook Biteship");
+bindWebhookCopyPair("wa-copy-webhook-btn", "wa-webhook-url-display", "wa-webhook-box", "URL Webhook WhatsApp");
 
 /* =========================
    INIT

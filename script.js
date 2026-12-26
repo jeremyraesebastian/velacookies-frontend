@@ -733,6 +733,8 @@ if (cartItemsContainer) {
             return;
         }
 
+        selectedShippingRate = null;
+        availableShippingRates = [];
         renderCart();
         updateCartBadge();
     });
@@ -854,9 +856,9 @@ function getLocationLabel(location) {
     const map = {
         "sman1": "SMAN 1 Karawang",
         "sman5": "SMAN 5 Karawang",
-        "others": "Lainnya"
+        "others": "Kirim ke Alamat (Karawang & Luar Kota)"
     };
-    return map[location] || "Lainnya";
+    return map[location] || "Kirim ke Alamat (Karawang & Luar Kota)";
 }
 
 function openWhatsApp(phone, message) {
@@ -986,12 +988,52 @@ const checkoutLocationDetailGroup = document.getElementById("checkout-location-d
 const checkoutLocationDetailInput = document.getElementById("checkout-location-detail");
 const checkoutLocationDetailError = document.getElementById("checkout-location-detail-error");
 
+/* SHIPPING EKSPEDISI — DOM */
+const checkoutAreaSearchInput = document.getElementById("checkout-area-search");
+const checkoutAreaGpsBtn = document.getElementById("checkout-area-gps-btn");
+const checkoutAreaClearBtn = document.getElementById("checkout-area-clear");
+const checkoutAreaSelectedEl = document.getElementById("checkout-area-selected");
+const checkoutAreaResultsEl = document.getElementById("checkout-area-results");
+const checkoutMapSection = document.getElementById("checkout-map-section");
+const checkoutUseGpsBtn = document.getElementById("checkout-use-gps-btn");
+const checkoutPinMapEl = document.getElementById("checkout-pin-map");
+const checkoutPinCoordsEl = document.getElementById("checkout-pin-coords");
+const checkoutCourierNoteInput = document.getElementById("checkout-courier-note");
+const checkoutStrawberryNoticeEl = document.getElementById("checkout-strawberry-shipping-notice");
+const checkoutStrawberryRuleCopyEl = document.getElementById("checkout-strawberry-rule-copy");
+const checkoutRefreshRatesBtn = document.getElementById("checkout-refresh-rates-btn");
+const checkoutCourierListEl = document.getElementById("checkout-courier-list");
+const checkoutShippingErrorEl = document.getElementById("checkout-shipping-error");
+const checkoutPriceBreakdownEl = document.getElementById("checkout-price-breakdown");
+const checkoutBreakdownItemsEl = document.getElementById("checkout-breakdown-items");
+const checkoutBreakdownPackagingLabel = document.getElementById("checkout-breakdown-packaging-label");
+const checkoutBreakdownPackagingEl = document.getElementById("checkout-breakdown-packaging");
+const checkoutBreakdownShippingLabel = document.getElementById("checkout-breakdown-shipping-label");
+const checkoutBreakdownShippingEl = document.getElementById("checkout-breakdown-shipping");
+const checkoutBreakdownGrandEl = document.getElementById("checkout-breakdown-grand");
+
 /* KELAS SEKOLAH — DOM */
 const checkoutSchoolClassGroup = document.getElementById("checkout-school-class-group");
 const checkoutGradePills = document.querySelectorAll(".grade-pill");
 const checkoutSchoolClassDetailInput = document.getElementById("checkout-school-class-detail");
 const checkoutSchoolClassError = document.getElementById("checkout-school-class-error");
 let selectedGrade = null;
+
+/* SHIPPING EKSPEDISI — STATE */
+let selectedShippingArea = null;
+let selectedDestLat = null;
+let selectedDestLng = null;
+let availableShippingRates = [];
+let selectedShippingRate = null;
+let areaSearchTimer = null;
+let areaSearchSeq = 0;
+let rateFetchSeq = 0;
+let reverseAreaSeq = 0;
+let areaCoordRefineSeq = 0;
+let currentPinSource = "area";
+let checkoutLeafletPromise = null;
+let checkoutLeafletMap = null;
+let checkoutLeafletMarker = null;
 
 /* PAYMENT — DOM */
 const checkoutPaymentRadios = document.querySelectorAll('input[name="checkout-payment"]');
@@ -1002,6 +1044,630 @@ const checkoutPaymentError = document.getElementById("checkout-payment-error");
 /* ANTI DOUBLE-ORDER STATE */
 let isSubmittingOrder = false;
 let currentCheckoutIdempotencyKey = null;
+
+function escapeShippingHtml(str) {
+    return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function cartHasFreshStrawberry() {
+    return Array.isArray(cart) && cart.some((item) => {
+        const addon = String(item && item.addonName ? item.addonName : "").toLowerCase();
+        return addon.includes("strawberry");
+    });
+}
+
+function refreshStrawberryNoticeFromCart(serverOverrideText = "", hideForKarawang = false) {
+    if (!checkoutStrawberryNoticeEl) return;
+    const selectedLoc = getSelectedLocation();
+    const areaIsKarawang = Boolean(
+        hideForKarawang
+        || (typeof selectedShippingArea !== "undefined" && selectedShippingArea && selectedShippingArea.isKarawang)
+    );
+    const suppressForKarawang = areaIsKarawang && !serverOverrideText;
+    const shouldShow = selectedLoc === "others" && !suppressForKarawang && (cartHasFreshStrawberry() || Boolean(serverOverrideText));
+    checkoutStrawberryNoticeEl.hidden = !shouldShow;
+    if (shouldShow && serverOverrideText && checkoutStrawberryRuleCopyEl) {
+        checkoutStrawberryRuleCopyEl.innerText = serverOverrideText;
+    }
+}
+
+function formatAreaOptionLabel(area) {
+    if (!area) return "";
+    if (area.name) return String(area.name);
+    const parts = [
+        area.district || area.administrative_division_level_3_name,
+        area.city || area.administrative_division_level_2_name,
+        area.province || area.administrative_division_level_1_name
+    ].filter(Boolean);
+    const rawPostal = area.postalCode || area.postal_code || "";
+    const postal = rawPostal ? ` (${rawPostal})` : "";
+    return `${parts.join(", ")}${postal}`;
+}
+
+function ensureCheckoutLeafletLoaded() {
+    if (typeof window !== "undefined" && typeof window.L !== "undefined") {
+        return Promise.resolve(window.L);
+    }
+    if (typeof document === "undefined" || !document.head || typeof document.head.appendChild !== "function") {
+        return Promise.resolve(null);
+    }
+    if (checkoutLeafletPromise) return checkoutLeafletPromise;
+
+    checkoutLeafletPromise = new Promise((resolve) => {
+        try {
+            if (!document.querySelector('link[data-leaflet-css="1"]')) {
+                const link = document.createElement("link");
+                link.setAttribute("data-leaflet-css", "1");
+                link.rel = "stylesheet";
+                link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+                document.head.appendChild(link);
+            }
+            const existingScript = document.querySelector('script[data-leaflet-js="1"]');
+            if (existingScript) {
+                if (typeof window !== "undefined" && typeof window.L !== "undefined") {
+                    resolve(window.L);
+                    return;
+                }
+                existingScript.addEventListener("load", () => resolve(typeof L !== "undefined" ? L : null), { once: true });
+                existingScript.addEventListener("error", () => resolve(null), { once: true });
+                return;
+            }
+            const scriptEl = document.createElement("script");
+            scriptEl.setAttribute("data-leaflet-js", "1");
+            scriptEl.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+            scriptEl.async = true;
+            scriptEl.onload = () => resolve(typeof L !== "undefined" ? L : null);
+            scriptEl.onerror = () => resolve(null);
+            document.head.appendChild(scriptEl);
+        } catch (_e) {
+            resolve(null);
+        }
+    });
+    return checkoutLeafletPromise;
+}
+
+function updatePinCoordsText(lat, lng, source = currentPinSource) {
+    if (!checkoutPinCoordsEl) return;
+    if (lat === null || lng === null || Number.isNaN(Number(lat)) || Number.isNaN(Number(lng))) {
+        checkoutPinCoordsEl.innerText = "Geser pin di peta agar ongkir kurir instan (GoSend / Grab) lebih akurat.";
+        return;
+    }
+    const coordStr = `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
+    if (source === "gps" || source === "drag") {
+        checkoutPinCoordsEl.innerText = `Titik pin akurat: ${coordStr} (geser pin jika perlu)`;
+    } else {
+        checkoutPinCoordsEl.innerText = `Titik estimasi area: ${coordStr} — klik Gunakan Lokasi Saya atau geser pin ke rumah agar kurir instan akurat`;
+    }
+}
+
+function haversineKmCoords(lat1, lng1, lat2, lng2) {
+    const toRad = (deg) => (Number(deg) * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = (
+        Math.sin(dLat / 2) ** 2
+        + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * (Math.sin(dLng / 2) ** 2)
+    );
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
+
+function initOrMoveCheckoutPinMap(lat, lng, source = "area") {
+    if (lat === null || lng === null || Number.isNaN(Number(lat)) || Number.isNaN(Number(lng))) {
+        return;
+    }
+    const numLat = Number(lat);
+    const numLng = Number(lng);
+    currentPinSource = source || "area";
+    selectedDestLat = numLat;
+    selectedDestLng = numLng;
+    if (checkoutMapSection) checkoutMapSection.hidden = false;
+    updatePinCoordsText(numLat, numLng, currentPinSource);
+
+    if (!checkoutPinMapEl) return;
+    ensureCheckoutLeafletLoaded().then((Leaflet) => {
+        if (!Leaflet || !checkoutPinMapEl) return;
+        if (!checkoutLeafletMap) {
+            checkoutLeafletMap = Leaflet.map(checkoutPinMapEl, { zoomControl: true }).setView([numLat, numLng], 15);
+            Leaflet.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                maxZoom: 19,
+                attribution: "&copy; OpenStreetMap"
+            }).addTo(checkoutLeafletMap);
+            checkoutLeafletMarker = Leaflet.marker([numLat, numLng], { draggable: true }).addTo(checkoutLeafletMap);
+            checkoutLeafletMarker.on("dragend", () => {
+                const pos = checkoutLeafletMarker.getLatLng();
+                selectedDestLat = Number(pos.lat.toFixed(6));
+                selectedDestLng = Number(pos.lng.toFixed(6));
+                currentPinSource = "drag";
+                updatePinCoordsText(selectedDestLat, selectedDestLng, "drag");
+                if (getSelectedLocation() === "others") {
+                    const prevLat = selectedShippingArea ? selectedShippingArea.lat : null;
+                    const prevLng = selectedShippingArea ? selectedShippingArea.lng : null;
+                    const movedFar = (
+                        prevLat === null
+                        || prevLng === null
+                        || haversineKmCoords(prevLat, prevLng, selectedDestLat, selectedDestLng) >= 0.25
+                    );
+                    if (selectedShippingArea) {
+                        selectedShippingArea.lat = selectedDestLat;
+                        selectedShippingArea.lng = selectedDestLng;
+                    }
+                    if (movedFar) {
+                        syncShippingAreaFromCoordinates(selectedDestLat, selectedDestLng, "drag");
+                    } else {
+                        fetchCheckoutShippingRates();
+                    }
+                }
+            });
+        } else {
+            checkoutLeafletMap.setView([numLat, numLng], 15);
+            if (checkoutLeafletMarker) {
+                checkoutLeafletMarker.setLatLng([numLat, numLng]);
+            }
+        }
+        setTimeout(() => {
+            if (checkoutLeafletMap && typeof checkoutLeafletMap.invalidateSize === "function") {
+                checkoutLeafletMap.invalidateSize();
+            }
+        }, 120);
+    });
+}
+
+function updateCheckoutPriceBreakdown() {
+    const itemsSubtotal = calculateCartTotal(cart);
+    const selectedLoc = getSelectedLocation();
+
+    if (selectedLoc !== "others") {
+        if (checkoutPriceBreakdownEl) checkoutPriceBreakdownEl.hidden = true;
+        if (checkoutSummaryTotalEl) checkoutSummaryTotalEl.innerText = formatRupiah(itemsSubtotal);
+        return;
+    }
+
+    if (checkoutPriceBreakdownEl) checkoutPriceBreakdownEl.hidden = false;
+    if (checkoutBreakdownItemsEl) checkoutBreakdownItemsEl.innerText = formatRupiah(itemsSubtotal);
+
+    if (selectedShippingRate) {
+        const pkgFee = Number(selectedShippingRate.packagingFee || 0);
+        const shipFee = Number(selectedShippingRate.shippingCost || 0);
+        const grandTotal = itemsSubtotal + pkgFee + shipFee;
+
+        if (checkoutBreakdownPackagingLabel) {
+            checkoutBreakdownPackagingLabel.innerText = selectedShippingRate.requiresIceGel
+                ? "Cold Packaging (Thermal Pouch + Ice Gel)"
+                : "Packaging Dus Pengaman";
+        }
+        if (checkoutBreakdownPackagingEl) {
+            checkoutBreakdownPackagingEl.innerText = formatRupiah(pkgFee);
+        }
+        if (checkoutBreakdownShippingLabel) {
+            const cName = selectedShippingRate.courierName || selectedShippingRate.courierCompany || "Kurir";
+            const sName = selectedShippingRate.courierServiceName || "";
+            checkoutBreakdownShippingLabel.innerText = `Ongkos Kirim (${cName}${sName ? " - " + sName : ""})`;
+        }
+        if (checkoutBreakdownShippingEl) {
+            checkoutBreakdownShippingEl.innerText = formatRupiah(shipFee);
+        }
+        if (checkoutBreakdownGrandEl) {
+            checkoutBreakdownGrandEl.innerText = formatRupiah(grandTotal);
+        }
+        if (checkoutSummaryTotalEl) {
+            checkoutSummaryTotalEl.innerText = formatRupiah(grandTotal);
+        }
+    } else {
+        if (checkoutBreakdownPackagingLabel) checkoutBreakdownPackagingLabel.innerText = "Packaging & Pengaman";
+        if (checkoutBreakdownPackagingEl) checkoutBreakdownPackagingEl.innerText = "Rp0";
+        if (checkoutBreakdownShippingLabel) checkoutBreakdownShippingLabel.innerText = "Ongkos Kirim";
+        if (checkoutBreakdownShippingEl) checkoutBreakdownShippingEl.innerText = "Belum dipilih";
+        if (checkoutBreakdownGrandEl) checkoutBreakdownGrandEl.innerText = formatRupiah(itemsSubtotal);
+        if (checkoutSummaryTotalEl) checkoutSummaryTotalEl.innerText = formatRupiah(itemsSubtotal);
+    }
+}
+
+function renderCourierRateCards(rates) {
+    if (!checkoutCourierListEl) return;
+    if (!Array.isArray(rates) || rates.length === 0) {
+        checkoutCourierListEl.innerHTML = `<div class="shipping-rates-placeholder">Belum ada layanan kurir tersedia untuk titik lokasi ini. Coba geser pin atau pilih kecamatan terdekat.</div>`;
+        selectedShippingRate = null;
+        updateCheckoutPriceBreakdown();
+        return;
+    }
+
+    const firstSelectable = rates.find((r) => r && r.selectable && r.rateToken);
+    if (checkoutShippingErrorEl) {
+        if (!firstSelectable) {
+            checkoutShippingErrorEl.innerText = "Alamat tujuan ini belum terjangkau layanan Next Day 1 Hari (JNE YES) atau kurir Instan (GoSend / Grab) untuk varian Strawberry segar. Silakan cek titik pin lokasi atau pilih menu non-Strawberry.";
+        } else if (checkoutShippingErrorEl.innerText.includes("varian Strawberry segar") || checkoutShippingErrorEl.innerText.includes("Paxel Cold Storage")) {
+            checkoutShippingErrorEl.innerText = "";
+        }
+    }
+    if (!selectedShippingRate || !rates.some((r) => r.rateToken && r.rateToken === selectedShippingRate.rateToken)) {
+        selectedShippingRate = firstSelectable || null;
+    }
+
+    checkoutCourierListEl.innerHTML = "";
+    rates.forEach((rate, idx) => {
+        const isSelected = Boolean(selectedShippingRate && rate.rateToken && selectedShippingRate.rateToken === rate.rateToken);
+        const card = document.createElement("label");
+        card.className = "courier-option-card" + (isSelected ? " selected" : "") + (rate.selectable ? "" : " disabled");
+
+        const badgeClass = rate.isColdStorage ? "cold" : "fast";
+        const badgeHtml = rate.badgeLabel
+            ? `<span class="courier-badge-pill ${badgeClass}">${escapeShippingHtml(rate.badgeLabel)}</span>`
+            : "";
+        const disabledHtml = !rate.selectable && rate.disabledReason
+            ? `<div class="courier-disabled-reason">${escapeShippingHtml(rate.disabledReason)}</div>`
+            : "";
+
+        card.innerHTML = `
+            <div class="courier-card-top">
+                <div class="courier-card-left">
+                    <input type="radio" name="checkout-courier-rate" value="${idx}" ${isSelected ? "checked" : ""} ${rate.selectable ? "" : "disabled"}>
+                    <div class="courier-title-group">
+                        <div class="courier-name-row">
+                            <span class="courier-name-text">${escapeShippingHtml(rate.courierName || rate.courierCompany)} &middot; ${escapeShippingHtml(rate.courierServiceName || rate.courierType)}</span>
+                            ${badgeHtml}
+                        </div>
+                        <span class="courier-etd-text">Estimasi: ${escapeShippingHtml(rate.etdText || "-")}${rate.requiresIceGel ? " &middot; Wajib Thermal Pouch + Ice Gel" : ""}</span>
+                    </div>
+                </div>
+                <div class="courier-price-text">${formatRupiah(rate.shippingCost)}</div>
+            </div>
+            ${disabledHtml}
+        `;
+
+        if (rate.selectable) {
+            card.addEventListener("click", () => {
+                selectedShippingRate = rate;
+                if (checkoutShippingErrorEl) checkoutShippingErrorEl.innerText = "";
+                const allCards = checkoutCourierListEl.querySelectorAll(".courier-option-card");
+                allCards.forEach((c) => c.classList.remove("selected"));
+                card.classList.add("selected");
+                const radioEl = card.querySelector('input[type="radio"]');
+                if (radioEl) radioEl.checked = true;
+                updateCheckoutPriceBreakdown();
+            });
+        }
+        checkoutCourierListEl.appendChild(card);
+    });
+
+    updateCheckoutPriceBreakdown();
+}
+
+async function fetchCheckoutShippingRates() {
+    if (getSelectedLocation() !== "others") return;
+    if (!checkoutCourierListEl) return;
+
+    const hasArea = Boolean(selectedShippingArea && (selectedShippingArea.id || selectedShippingArea.postalCode));
+    const hasCoords = selectedDestLat !== null && selectedDestLng !== null;
+    if (!hasArea && !hasCoords) {
+        checkoutCourierListEl.innerHTML = `<div class="shipping-rates-placeholder">Pilih kecamatan atau kota tujuan terlebih dahulu untuk mengecek ongkos kirim.</div>`;
+        selectedShippingRate = null;
+        updateCheckoutPriceBreakdown();
+        return;
+    }
+
+    if (!Array.isArray(cart) || cart.length === 0) return;
+
+    const mySeq = ++rateFetchSeq;
+    selectedShippingRate = null;
+    updateCheckoutPriceBreakdown();
+    if (checkoutShippingErrorEl) checkoutShippingErrorEl.innerText = "";
+    checkoutCourierListEl.innerHTML = `<div class="shipping-rates-placeholder">Mengambil tarif kurir resmi dari Biteship...</div>`;
+    if (checkoutRefreshRatesBtn) checkoutRefreshRatesBtn.disabled = true;
+
+    try {
+        const res = await fetch(`${API_BASE}/api/shipping/rates`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                destinationAreaId: selectedShippingArea ? selectedShippingArea.id : "",
+                destinationAreaLabel: selectedShippingArea ? selectedShippingArea.label : "",
+                destinationPostalCode: selectedShippingArea ? selectedShippingArea.postalCode : "",
+                destLat: selectedDestLat,
+                destLng: selectedDestLng,
+                items: cart.map((item) => ({ ...item }))
+            })
+        });
+        if (mySeq !== rateFetchSeq) return;
+        const result = await res.json();
+        if (!res.ok || !result.success) {
+            availableShippingRates = [];
+            selectedShippingRate = null;
+            updateCheckoutPriceBreakdown();
+            checkoutCourierListEl.innerHTML = `<div class="shipping-rates-placeholder">${escapeShippingHtml((result && result.message) || "Gagal memuat tarif ongkos kirim.")}</div>`;
+            return;
+        }
+        refreshStrawberryNoticeFromCart(
+            result.strawberryRuleNotice || "",
+            Boolean(result.isKarawangDestination) && !result.strawberryRuleNotice
+        );
+        availableShippingRates = Array.isArray(result.rates) ? result.rates : [];
+        renderCourierRateCards(availableShippingRates);
+    } catch (_err) {
+        if (mySeq !== rateFetchSeq) return;
+        availableShippingRates = [];
+        selectedShippingRate = null;
+        updateCheckoutPriceBreakdown();
+        checkoutCourierListEl.innerHTML = `<div class="shipping-rates-placeholder">Koneksi bermasalah saat memuat tarif ongkir. Tekan "Cek Ulang Ongkir".</div>`;
+    } finally {
+        if (checkoutRefreshRatesBtn) checkoutRefreshRatesBtn.disabled = false;
+    }
+}
+
+function applySelectedShippingArea(area, opts = {}) {
+    if (!area) return null;
+    const label = formatAreaOptionLabel(area);
+    const rawPostal = String(area.postalCode || area.postal_code || "").replace(/\D/g, "");
+    const isKrwArea = Boolean(area.isKarawang) || rawPostal.startsWith("413") || /\bkarawang\b/i.test(label);
+    const hasExactOverride = opts.exactLat != null && opts.exactLng != null;
+    const hasApproxCoord = area.approxLat != null && area.approxLng != null;
+    const finalLat = hasExactOverride
+        ? Number(opts.exactLat)
+        : (hasApproxCoord ? Number(area.approxLat) : (isKrwArea ? -6.3227 : null));
+    const finalLng = hasExactOverride
+        ? Number(opts.exactLng)
+        : (hasApproxCoord ? Number(area.approxLng) : (isKrwArea ? 107.3376 : null));
+
+    selectedShippingArea = {
+        id: String(area.areaId || area.id || ""),
+        label: label,
+        postalCode: rawPostal,
+        isKarawang: isKrwArea,
+        lat: finalLat,
+        lng: finalLng
+    };
+    selectedShippingRate = null;
+    if (checkoutAreaSearchInput) checkoutAreaSearchInput.value = label;
+    if (checkoutAreaClearBtn) checkoutAreaClearBtn.hidden = false;
+    if (checkoutAreaSelectedEl) {
+        checkoutAreaSelectedEl.hidden = false;
+        const villageNote = (
+            opts.detectedVillage
+            && !label.toLowerCase().includes(String(opts.detectedVillage).toLowerCase())
+        ) ? ` (Area: ${opts.detectedVillage})` : "";
+        checkoutAreaSelectedEl.innerText = `Tujuan: ${label}${villageNote}`;
+    }
+    if (checkoutAreaResultsEl) checkoutAreaResultsEl.hidden = true;
+    if (checkoutShippingErrorEl) checkoutShippingErrorEl.innerText = "";
+    refreshStrawberryNoticeFromCart("", isKrwArea);
+    return selectedShippingArea;
+}
+
+async function syncShippingAreaFromCoordinates(lat, lng, source = "gps") {
+    const mySeq = ++reverseAreaSeq;
+    areaCoordRefineSeq++;
+    if (checkoutAreaSelectedEl) {
+        checkoutAreaSelectedEl.hidden = false;
+        checkoutAreaSelectedEl.innerText = "Mendeteksi kecamatan & kode pos dari titik pin...";
+    }
+    try {
+        const res = await fetch(`${API_BASE}/api/shipping/reverse-area?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+        if (mySeq !== reverseAreaSeq) return;
+        const result = await res.json();
+        if (res.ok && result && result.success && result.area) {
+            applySelectedShippingArea(result.area, {
+                exactLat: lat,
+                exactLng: lng,
+                detectedVillage: result.detectedVillage || "",
+            });
+            updatePinCoordsText(lat, lng, source);
+        } else if (selectedShippingArea && checkoutAreaSelectedEl) {
+            checkoutAreaSelectedEl.innerText = `Tujuan: ${selectedShippingArea.label}`;
+        }
+    } catch (_err) {
+        if (mySeq !== reverseAreaSeq) return;
+        if (selectedShippingArea && checkoutAreaSelectedEl) {
+            checkoutAreaSelectedEl.innerText = `Tujuan: ${selectedShippingArea.label}`;
+        }
+    } finally {
+        if (mySeq === reverseAreaSeq && getSelectedLocation() === "others") {
+            fetchCheckoutShippingRates();
+        }
+    }
+}
+
+async function refineSelectedAreaPinCoordinate(area, expectedAreaId) {
+    if (!area || area.coordPrecision === "postal") return;
+    const rawPostal = String(area.postalCode || area.postal_code || "").replace(/\D/g, "");
+    const dist = String(area.district || area.administrative_division_level_3_name || "").trim();
+    const city = String(area.city || area.administrative_division_level_2_name || "").trim();
+    const prov = String(area.province || area.administrative_division_level_1_name || "").trim();
+    if (!rawPostal && !dist && !city) return;
+
+    const mySeq = ++areaCoordRefineSeq;
+    try {
+        const qs = new URLSearchParams({
+            postalCode: rawPostal,
+            district: dist,
+            city: city,
+            province: prov,
+        }).toString();
+        const res = await fetch(`${API_BASE}/api/shipping/area-coord?${qs}`);
+        if (mySeq !== areaCoordRefineSeq || currentPinSource !== "area") return;
+        if (!selectedShippingArea || String(selectedShippingArea.id) !== String(expectedAreaId)) return;
+        const data = await res.json();
+        if (res.ok && data && data.success && typeof data.lat === "number" && typeof data.lng === "number") {
+            const movedKm = (
+                selectedDestLat !== null && selectedDestLng !== null
+                    ? haversineKmCoords(selectedDestLat, selectedDestLng, data.lat, data.lng)
+                    : 1.0
+            );
+            selectedShippingArea.lat = data.lat;
+            selectedShippingArea.lng = data.lng;
+            initOrMoveCheckoutPinMap(data.lat, data.lng, "area");
+            if (movedKm >= 0.25 && getSelectedLocation() === "others") {
+                fetchCheckoutShippingRates();
+            }
+        }
+    } catch (_e) {
+        // biarkan koordinat estimasi area tetap aktif
+    }
+}
+
+async function searchCheckoutAreas(query) {
+    if (!checkoutAreaResultsEl) return;
+    const trimmed = String(query || "").trim();
+    if (trimmed.length < 3) {
+        checkoutAreaResultsEl.hidden = true;
+        checkoutAreaResultsEl.innerHTML = "";
+        return;
+    }
+
+    const mySeq = ++areaSearchSeq;
+    checkoutAreaResultsEl.hidden = false;
+    checkoutAreaResultsEl.innerHTML = `<div class="shipping-area-status">Mencari wilayah tujuan...</div>`;
+
+    try {
+        const res = await fetch(`${API_BASE}/api/shipping/areas?q=${encodeURIComponent(trimmed)}`);
+        if (mySeq !== areaSearchSeq) return;
+        const result = await res.json();
+        if (!res.ok || !result.success) {
+            checkoutAreaResultsEl.innerHTML = `<div class="shipping-area-status">${escapeShippingHtml((result && result.message) || "Gagal mencari wilayah.")}</div>`;
+            return;
+        }
+        const areas = Array.isArray(result.areas) ? result.areas : [];
+        if (areas.length === 0) {
+            checkoutAreaResultsEl.innerHTML = `<div class="shipping-area-status">Wilayah tidak ditemukan. Coba ketik nama kecamatan, kota, atau kode pos.</div>`;
+            return;
+        }
+        checkoutAreaResultsEl.innerHTML = "";
+        areas.forEach((area) => {
+            const label = formatAreaOptionLabel(area);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "shipping-area-item";
+            const rawPostal = String(area.postalCode || area.postal_code || "").replace(/\D/g, "");
+            btn.innerHTML = `
+                <span class="shipping-area-item-title">${escapeShippingHtml(label)}</span>
+                <span class="shipping-area-item-sub">${escapeShippingHtml(rawPostal ? "Kode Pos " + rawPostal : "Wilayah Terdaftar Biteship")}</span>
+            `;
+            btn.addEventListener("click", () => {
+                reverseAreaSeq++;
+                areaCoordRefineSeq++;
+                const picked = applySelectedShippingArea(area);
+                if (picked && picked.lat != null && picked.lng != null) {
+                    initOrMoveCheckoutPinMap(picked.lat, picked.lng, "area");
+                } else {
+                    selectedDestLat = null;
+                    selectedDestLng = null;
+                    if (checkoutMapSection) checkoutMapSection.hidden = true;
+                }
+                fetchCheckoutShippingRates();
+                refineSelectedAreaPinCoordinate(area, picked ? picked.id : "");
+            });
+            checkoutAreaResultsEl.appendChild(btn);
+        });
+    } catch (_err) {
+        if (mySeq !== areaSearchSeq) return;
+        checkoutAreaResultsEl.innerHTML = `<div class="shipping-area-status">Gagal terhubung ke server pencarian wilayah.</div>`;
+    }
+}
+
+function invalidateSelectedShippingAreaKeepTypedText() {
+    reverseAreaSeq++;
+    areaCoordRefineSeq++;
+    currentPinSource = "area";
+    selectedShippingArea = null;
+    selectedDestLat = null;
+    selectedDestLng = null;
+    availableShippingRates = [];
+    selectedShippingRate = null;
+    if (checkoutAreaSelectedEl) checkoutAreaSelectedEl.hidden = true;
+    if (checkoutMapSection) checkoutMapSection.hidden = true;
+    if (checkoutCourierListEl) {
+        checkoutCourierListEl.innerHTML = `<div class="shipping-rates-placeholder">Pilih kecamatan atau kota tujuan terlebih dahulu untuk mengecek ongkos kirim.</div>`;
+    }
+    if (checkoutShippingErrorEl) checkoutShippingErrorEl.innerText = "";
+    refreshStrawberryNoticeFromCart();
+    updateCheckoutPriceBreakdown();
+}
+
+if (checkoutAreaSearchInput) {
+    checkoutAreaSearchInput.addEventListener("input", () => {
+        const val = checkoutAreaSearchInput.value.trim();
+        if (checkoutAreaClearBtn) checkoutAreaClearBtn.hidden = val.length === 0;
+        if (selectedShippingArea && val !== selectedShippingArea.label) {
+            invalidateSelectedShippingAreaKeepTypedText();
+        }
+        if (areaSearchTimer) clearTimeout(areaSearchTimer);
+        if (val.length < 3) {
+            if (checkoutAreaResultsEl) checkoutAreaResultsEl.hidden = true;
+            return;
+        }
+        areaSearchTimer = setTimeout(() => {
+            searchCheckoutAreas(val);
+        }, 320);
+    });
+}
+
+if (checkoutAreaClearBtn) {
+    checkoutAreaClearBtn.addEventListener("click", () => {
+        reverseAreaSeq++;
+        areaCoordRefineSeq++;
+        currentPinSource = "area";
+        selectedShippingArea = null;
+        selectedDestLat = null;
+        selectedDestLng = null;
+        availableShippingRates = [];
+        selectedShippingRate = null;
+        if (checkoutAreaSearchInput) {
+            checkoutAreaSearchInput.value = "";
+            checkoutAreaSearchInput.focus();
+        }
+        checkoutAreaClearBtn.hidden = true;
+        if (checkoutAreaSelectedEl) checkoutAreaSelectedEl.hidden = true;
+        if (checkoutAreaResultsEl) checkoutAreaResultsEl.hidden = true;
+        if (checkoutMapSection) checkoutMapSection.hidden = true;
+        if (checkoutCourierListEl) {
+            checkoutCourierListEl.innerHTML = `<div class="shipping-rates-placeholder">Pilih kecamatan atau kota tujuan terlebih dahulu untuk mengecek ongkos kirim.</div>`;
+        }
+        if (checkoutShippingErrorEl) checkoutShippingErrorEl.innerText = "";
+        refreshStrawberryNoticeFromCart();
+        updateCheckoutPriceBreakdown();
+    });
+}
+
+if (checkoutRefreshRatesBtn) {
+    checkoutRefreshRatesBtn.addEventListener("click", () => {
+        fetchCheckoutShippingRates();
+    });
+}
+
+function triggerCheckoutGpsLocate() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+        alert("Browser Anda tidak mendukung fitur GPS lokasi.");
+        return;
+    }
+    if (checkoutUseGpsBtn) checkoutUseGpsBtn.disabled = true;
+    if (checkoutAreaGpsBtn) checkoutAreaGpsBtn.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            if (checkoutUseGpsBtn) checkoutUseGpsBtn.disabled = false;
+            if (checkoutAreaGpsBtn) checkoutAreaGpsBtn.disabled = false;
+            const gpsLat = Number(pos.coords.latitude.toFixed(6));
+            const gpsLng = Number(pos.coords.longitude.toFixed(6));
+            initOrMoveCheckoutPinMap(gpsLat, gpsLng, "gps");
+            syncShippingAreaFromCoordinates(gpsLat, gpsLng, "gps");
+        },
+        () => {
+            if (checkoutUseGpsBtn) checkoutUseGpsBtn.disabled = false;
+            if (checkoutAreaGpsBtn) checkoutAreaGpsBtn.disabled = false;
+            alert("Tidak dapat mengambil lokasi GPS. Silakan cari kecamatan manual lalu geser pin di peta.");
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+    );
+}
+
+if (checkoutUseGpsBtn) {
+    checkoutUseGpsBtn.addEventListener("click", triggerCheckoutGpsLocate);
+}
+if (checkoutAreaGpsBtn) {
+    checkoutAreaGpsBtn.addEventListener("click", triggerCheckoutGpsLocate);
+}
 
 function generateIdempotencyKey() {
     if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -1046,6 +1712,7 @@ function clearCheckoutErrors() {
     if (checkoutWaError) checkoutWaError.innerText = "";
     if (checkoutLocationError) checkoutLocationError.innerText = "";
     if (checkoutLocationDetailError) checkoutLocationDetailError.innerText = "";
+    if (checkoutShippingErrorEl) checkoutShippingErrorEl.innerText = "";
     if (checkoutSchoolClassError) checkoutSchoolClassError.innerText = "";
     if (checkoutPaymentError) checkoutPaymentError.innerText = "";
     if (checkoutReferralError) checkoutReferralError.innerText = "";
@@ -1082,6 +1749,28 @@ function resetLocationFields() {
     if (checkoutSchoolClassDetailInput) {
         checkoutSchoolClassDetailInput.value = "";
     }
+    reverseAreaSeq++;
+    areaCoordRefineSeq++;
+    currentPinSource = "area";
+    selectedShippingArea = null;
+    selectedDestLat = null;
+    selectedDestLng = null;
+    availableShippingRates = [];
+    selectedShippingRate = null;
+    if (checkoutAreaSearchInput) checkoutAreaSearchInput.value = "";
+    if (checkoutAreaClearBtn) checkoutAreaClearBtn.hidden = true;
+    if (checkoutAreaSelectedEl) checkoutAreaSelectedEl.hidden = true;
+    if (checkoutAreaResultsEl) {
+        checkoutAreaResultsEl.hidden = true;
+        checkoutAreaResultsEl.innerHTML = "";
+    }
+    if (checkoutMapSection) checkoutMapSection.hidden = true;
+    if (checkoutCourierNoteInput) checkoutCourierNoteInput.value = "";
+    if (checkoutStrawberryNoticeEl) checkoutStrawberryNoticeEl.hidden = true;
+    if (checkoutCourierListEl) {
+        checkoutCourierListEl.innerHTML = `<div class="shipping-rates-placeholder">Pilih kecamatan atau kota tujuan terlebih dahulu untuk mengecek ongkos kirim.</div>`;
+    }
+    if (checkoutPriceBreakdownEl) checkoutPriceBreakdownEl.hidden = true;
     checkoutGradePills.forEach((p) => p.classList.remove("active"));
     selectedGrade = null;
 }
@@ -1103,18 +1792,26 @@ checkoutLocationRadios.forEach((radio) => {
         if (selected === "others") {
             if (checkoutLocationDetailGroup) checkoutLocationDetailGroup.hidden = false;
             if (checkoutSchoolClassGroup) checkoutSchoolClassGroup.hidden = true;
+            refreshStrawberryNoticeFromCart();
+            updateCheckoutPriceBreakdown();
+            ensureCheckoutLeafletLoaded();
         } else if (selected === "sman1" || selected === "sman5") {
             if (checkoutLocationDetailGroup) checkoutLocationDetailGroup.hidden = true;
             if (checkoutSchoolClassGroup) checkoutSchoolClassGroup.hidden = false;
+            if (checkoutStrawberryNoticeEl) checkoutStrawberryNoticeEl.hidden = true;
+            updateCheckoutPriceBreakdown();
         } else {
             if (checkoutLocationDetailGroup) checkoutLocationDetailGroup.hidden = true;
             if (checkoutSchoolClassGroup) checkoutSchoolClassGroup.hidden = true;
+            if (checkoutStrawberryNoticeEl) checkoutStrawberryNoticeEl.hidden = true;
+            updateCheckoutPriceBreakdown();
         }
 
         syncPaymentOptionsWithLocation(selected);
 
         if (checkoutLocationError) checkoutLocationError.innerText = "";
         if (checkoutLocationDetailError) checkoutLocationDetailError.innerText = "";
+        if (checkoutShippingErrorEl) checkoutShippingErrorEl.innerText = "";
         if (checkoutSchoolClassError) checkoutSchoolClassError.innerText = "";
         if (checkoutPaymentError) checkoutPaymentError.innerText = "";
     });
@@ -1269,6 +1966,27 @@ if (checkoutSubmitBtn) {
             } else {
                 finalLocationDetail = locDetail;
             }
+
+            const shippingUiEnabled = Boolean(checkoutAreaSearchInput && checkoutCourierListEl);
+            if (shippingUiEnabled) {
+                const typedAreaVal = checkoutAreaSearchInput ? checkoutAreaSearchInput.value.trim() : "";
+                const hasValidSelectedArea = Boolean(
+                    selectedShippingArea
+                    && (selectedShippingArea.id || selectedShippingArea.postalCode || (selectedDestLat !== null && selectedDestLng !== null))
+                    && (!selectedShippingArea.label || !typedAreaVal || typedAreaVal === selectedShippingArea.label)
+                );
+                if (!hasValidSelectedArea) {
+                    if (checkoutShippingErrorEl) {
+                        checkoutShippingErrorEl.innerText = "Pilih kecamatan atau kota tujuan dari daftar pencarian terlebih dahulu.";
+                    }
+                    hasError = true;
+                } else if (!selectedShippingRate || !selectedShippingRate.rateToken) {
+                    if (checkoutShippingErrorEl) {
+                        checkoutShippingErrorEl.innerText = "Pilih layanan kurir pengiriman terlebih dahulu.";
+                    }
+                    hasError = true;
+                }
+            }
         } else if (selectedLocation === "sman1" || selectedLocation === "sman5") {
             const classDetail = checkoutSchoolClassDetailInput
                 ? checkoutSchoolClassDetailInput.value.trim()
@@ -1326,6 +2044,18 @@ if (checkoutSubmitBtn) {
             idempotencyKey: currentCheckoutIdempotencyKey
         };
 
+        if (selectedLocation === "others" && selectedShippingRate && selectedShippingRate.rateToken) {
+            orderPayload.shipping = {
+                rateToken: selectedShippingRate.rateToken,
+                destinationAreaId: selectedShippingArea ? selectedShippingArea.id : "",
+                destinationAreaLabel: selectedShippingArea ? selectedShippingArea.label : "",
+                destinationPostalCode: selectedShippingArea ? selectedShippingArea.postalCode : "",
+                destLat: selectedDestLat,
+                destLng: selectedDestLng,
+                courierNote: checkoutCourierNoteInput ? checkoutCourierNoteInput.value.trim() : ""
+            };
+        }
+
         /* KIRIM KE FLASK */
         try {
             const response = await fetch(`${API_BASE}/api/orders`, {
@@ -1361,6 +2091,9 @@ if (checkoutSubmitBtn) {
                     note: note,
                     referralCode: result.referralCode || referralCode || null,
                     items: confirmedItems,
+                    itemsSubtotal: result.itemsSubtotal != null ? result.itemsSubtotal : result.total,
+                    shippingCost: result.shippingCost || 0,
+                    packagingFee: result.packagingFee || 0,
                     total: result.total,
                     paymentMethod: selectedPaymentMethod,
                     totalPcs: totalPcs,
@@ -1368,6 +2101,9 @@ if (checkoutSubmitBtn) {
                     locationDetail: finalLocationDetail
                 });
 
+            } else if (result.field === "shipping" && checkoutShippingErrorEl) {
+                checkoutShippingErrorEl.innerText =
+                    result.message || "Data pengiriman atau tarif kurir tidak valid. Silakan cek ulang ongkos kirim.";
             } else if (result.field === "referralCode" && checkoutReferralError && checkoutReferralInput) {
                 checkoutReferralError.innerText =
                     result.message || "Kode referral tidak valid. Periksa kembali atau kosongkan jika tidak menggunakan kode.";

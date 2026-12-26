@@ -102,9 +102,9 @@ function getLocationLabel(location) {
     const map = {
         "sman1": "SMAN 1 Karawang",
         "sman5": "SMAN 5 Karawang",
-        "others": "Lainnya"
+        "others": "Kirim ke Alamat (Karawang & Luar Kota)"
     };
-    return map[location] || "Lainnya";
+    return map[location] || "Kirim ke Alamat (Karawang & Luar Kota)";
 }
 
 function escapeHtml(text) {
@@ -315,7 +315,8 @@ function renderOrder(order) {
     }
 
     /* Items */
-    renderOrderItems(order.items);
+    renderOrderItems(order.items, order);
+    renderPaymentShippingSummary(order);
 
     /* Expiry countdown */
     renderExpiry(order);
@@ -327,21 +328,122 @@ function renderOrder(order) {
     updateActionsForStatus(order);
 }
 
-function renderOrderItems(items) {
+function getShipmentStatusBadgeInfo(status) {
+    const map = {
+        awaiting_payment: { label: "Menunggu Pembayaran", cls: "" },
+        ready_to_book: { label: "Terverifikasi - Menunggu Resi PO", cls: "issued" },
+        waybill_issued: { label: "Resi Terbit - Menunggu Pickup", cls: "issued" },
+        allocated: { label: "Kurir Dialokasikan", cls: "issued" },
+        picking_up: { label: "Kurir Menjemput Paket", cls: "issued" },
+        picked: { label: "Paket Dijemput Kurir", cls: "issued" },
+        dropping_off: { label: "Dalam Perjalanan ke Tujuan", cls: "issued" },
+        on_hold: { label: "Kendala Kurir", cls: "" },
+        booking_failed: { label: "Menunggu Proses Resi Ulang", cls: "" },
+        failed_booking: { label: "Menunggu Proses Resi Ulang", cls: "" },
+        delivered: { label: "Paket Diterima", cls: "delivered" },
+        cancelled: { label: "Pengiriman Dibatalkan", cls: "" }
+    };
+    return map[String(status || "").toLowerCase()] || { label: "Diproses Ekspedisi", cls: "" };
+}
+
+function renderPaymentShippingSummary(order) {
+    const breakdownBox = document.getElementById("payment-cost-breakdown");
+    const subItemsRow = document.getElementById("payment-sub-items-row");
+    const subItemsEl = document.getElementById("payment-sub-items");
+    const pkgRow = document.getElementById("payment-packaging-row");
+    const pkgLabel = document.getElementById("payment-packaging-label");
+    const pkgFeeEl = document.getElementById("payment-packaging-fee");
+    const shipRow = document.getElementById("payment-shipping-row");
+    const shipLabel = document.getElementById("payment-shipping-label");
+    const shipFeeEl = document.getElementById("payment-shipping-fee");
+
+    const packFee = Number((order && order.packagingFee) || 0);
+    const shipFee = Number((order && order.shippingCost) || 0);
+    const itemsSub = order && order.itemsSubtotal != null
+        ? Number(order.itemsSubtotal)
+        : Math.max(0, Number((order && order.total) || 0) - packFee - shipFee);
+    const ship = order ? (order.shipment || order.shipmentSummary) : null;
+
+    if (breakdownBox) {
+        const showBreakdown = packFee > 0 || shipFee > 0;
+        breakdownBox.hidden = !showBreakdown;
+        if (subItemsRow) subItemsRow.hidden = !showBreakdown;
+        if (subItemsEl) subItemsEl.innerText = formatRupiah(itemsSub);
+
+        if (pkgRow) pkgRow.hidden = packFee <= 0;
+        if (pkgLabel) {
+            pkgLabel.innerText = ship && (ship.isColdChain || ship.requiresIceGel)
+                ? "Cold Packaging (Thermal Pouch + Ice Gel)"
+                : "Packaging Dus Pengaman";
+        }
+        if (pkgFeeEl) pkgFeeEl.innerText = formatRupiah(packFee);
+
+        if (shipRow) shipRow.hidden = shipFee <= 0;
+        if (shipLabel) {
+            const courierText = ship
+                ? `${ship.courierName || ship.courierCompany || "Ekspedisi"}${ship.courierServiceName ? " - " + ship.courierServiceName : ""}`
+                : "";
+            shipLabel.innerText = courierText ? `Ongkos Kirim (${courierText})` : "Ongkos Kirim";
+        }
+        if (shipFeeEl) shipFeeEl.innerText = formatRupiah(shipFee);
+    }
+
+    const shipCard = document.getElementById("payment-shipment-card");
+    const statusPillEl = document.getElementById("payment-shipment-status");
+    const courierTextEl = document.getElementById("payment-courier-text");
+    const waybillTextEl = document.getElementById("payment-waybill-text");
+    const destTextEl = document.getElementById("payment-shipment-dest");
+    const trackBtnEl = document.getElementById("payment-track-map-btn");
+
+    if (shipCard) {
+        if (!ship) {
+            shipCard.hidden = true;
+            return;
+        }
+        shipCard.hidden = false;
+        const badgeInfo = getShipmentStatusBadgeInfo(ship.shipmentStatus);
+        if (statusPillEl) {
+            statusPillEl.innerText = badgeInfo.label;
+            statusPillEl.className = "payment-shipment-pill" + (badgeInfo.cls ? " " + badgeInfo.cls : "");
+        }
+        if (courierTextEl) {
+            const cName = ship.courierName || ship.courierCompany || "-";
+            const sName = ship.courierServiceName ? ` - ${ship.courierServiceName}` : "";
+            const etd = ship.etdText ? ` (${ship.etdText})` : "";
+            courierTextEl.innerText = `${cName}${sName}${etd}`;
+        }
+        if (waybillTextEl) {
+            waybillTextEl.innerText = ship.waybillId ? ship.waybillId : "Menunggu resi (diproses saat Hari Produksi)";
+        }
+        if (destTextEl) {
+            const areaLabel = ship.destinationAreaLabel || getLocationLabel(order.location);
+            destTextEl.innerText = `Tujuan: ${areaLabel}`;
+        }
+        if (trackBtnEl && order && order.orderId) {
+            trackBtnEl.href = `tracking.html?order=${encodeURIComponent(order.orderId)}`;
+            trackBtnEl.hidden = false;
+        }
+    }
+}
+
+function renderOrderItems(items, order = null) {
     if (!itemsEl) return;
 
     if (!items || items.length === 0) {
         itemsEl.innerHTML = "<p style='color:var(--text-muted);font-size:13px;'>-</p>";
-        if (itemsTotalEl) itemsTotalEl.innerText = formatRupiah(0);
+        if (itemsTotalEl) {
+            const fallbackTotal = order && order.total != null ? Number(order.total) : 0;
+            itemsTotalEl.innerText = formatRupiah(fallbackTotal);
+        }
         return;
     }
 
     let html = "";
-    let total = 0;
+    let itemsSum = 0;
 
     items.forEach((item) => {
         const lineTotal = item.subtotal || (item.price * item.quantity);
-        total += lineTotal;
+        itemsSum += lineTotal;
 
         html += `
             <div class="payment-item">
@@ -361,7 +463,12 @@ function renderOrderItems(items) {
     itemsEl.innerHTML = html;
 
     if (itemsTotalEl) {
-        itemsTotalEl.innerText = formatRupiah(total);
+        const packFee = order ? Number(order.packagingFee || 0) : 0;
+        const shipFee = order ? Number(order.shippingCost || 0) : 0;
+        const grandTotal = order && order.total != null
+            ? Number(order.total)
+            : (itemsSum + packFee + shipFee);
+        itemsTotalEl.innerText = formatRupiah(grandTotal);
     }
 }
 
