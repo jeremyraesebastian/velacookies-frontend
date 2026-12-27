@@ -252,7 +252,8 @@ const PRODUCTS = {
         price: 12000,
         image: "images/chocochip.jpeg",
         description: "Klasik, lembut, penuh choco chip — teman ngemil yang nggak pernah gagal.",
-        hasAddon: false
+        hasAddon: false,
+        addons: []
     },
     "biscoff": {
         name: "Vela Lotus Biscoff",
@@ -260,17 +261,23 @@ const PRODUCTS = {
         price: 15000,
         image: "images/biscoff.jpeg",
         description: "Lelehan Lotus Biscoff, crunchy biscuit, sejuta candu dalam satu gigitan.",
-        hasAddon: false
+        hasAddon: false,
+        addons: []
     },
     "scoopable": {
         name: "Scoopable Nutella Cookies",
         category: "SPECIAL",
         price: 28000,
         image: "images/scoopable.jpeg",
-        description: "Nutella lumer, strawberry segar, tinggal scoop — momen self-reward kamu.",
+        description: "Nutella lumer dengan pilihan topping Extra Nutella atau Strawberry segar, tinggal scoop — momen self-reward kamu.",
         hasAddon: true,
         addonName: "Strawberry + Extra Nutella",
-        addonPrice: 8000
+        addonPrice: 10000,
+        addons: [
+            { name: "Extra Nutella", price: 5000 },
+            { name: "Extra Strawberry", price: 5000 },
+            { name: "Strawberry + Extra Nutella", price: 10000 }
+        ]
     },
     "nutella-tin": {
         name: "Cookie Nutella Tin",
@@ -280,7 +287,10 @@ const PRODUCTS = {
         description: "Giant cookie gold, jaring Nutella & strawberry — favorit untuk dinikmati bersama.",
         hasAddon: true,
         addonName: "Strawberry + Extra Nutella",
-        addonPrice: 15000
+        addonPrice: 15000,
+        addons: [
+            { name: "Strawberry + Extra Nutella", price: 15000 }
+        ]
     }
 };
 
@@ -317,6 +327,23 @@ function getStockInfo(key) {
     return info;
 }
 
+function getProductAddons(product) {
+    return product && Array.isArray(product.addons) ? product.addons : [];
+}
+
+function hasAnyAvailableAddon(productId) {
+    const product = PRODUCTS[productId];
+    const addons = getProductAddons(product);
+    if (!product || !product.hasAddon || addons.length === 0) return false;
+    return addons.some((a) => getStockInfo(`${productId}||${a.name}`).status !== "out");
+}
+
+function getSelectedModalAddon(product) {
+    if (!product || !product.hasAddon || !activeSelectedAddonName) return null;
+    const addons = getProductAddons(product);
+    return addons.find((a) => a.name === activeSelectedAddonName) || null;
+}
+
 function renderStockLabels() {
     const stockElements = document.querySelectorAll(".product-stock");
 
@@ -326,18 +353,11 @@ function renderStockLabels() {
 
         el.classList.remove("available", "low", "out");
 
-        // Cek stok addon (kalau produk punya addon)
-        const product = PRODUCTS[key];
-        let addonInfo = null;
-
-        if (product && product.hasAddon && product.addonName) {
-            const addonKey = `${key}||${product.addonName}`;
-            addonInfo = stockData[addonKey] || { status: "out", stock: 0 };
-        }
+        const addonAvailable = hasAnyAvailableAddon(key);
 
         if (info.status === "out") {
             // Polos habis
-            if (addonInfo && addonInfo.status !== "out") {
+            if (addonAvailable) {
                 // Addon masih ada
                 el.innerText = "Ori habis — addon tersedia";
                 el.classList.add("low");
@@ -360,18 +380,10 @@ function renderStockLabels() {
     productCards.forEach((card) => {
         const productId = card.dataset.id;
         const info = getStockInfo(productId);
+        const addonAvailable = hasAnyAvailableAddon(productId);
 
-        // Cek stok addon
-        const product = PRODUCTS[productId];
-        let addonInfo = null;
-
-        if (product && product.hasAddon && product.addonName) {
-            const addonKey = `${productId}||${product.addonName}`;
-            addonInfo = stockData[addonKey] || { status: "out", stock: 0 };
-        }
-
-        // Tombol disabled kalau polos DAN addon dua-duanya habis
-        const allOut = info.status === "out" && (!addonInfo || addonInfo.status === "out");
+        // Tombol disabled kalau polos DAN semua addon habis
+        const allOut = info.status === "out" && !addonAvailable;
 
         const addBtn = card.querySelector(".add-button");
         if (addBtn) {
@@ -467,9 +479,7 @@ const modalName = document.getElementById("modal-name");
 const modalDescription = document.getElementById("modal-description");
 const modalBasePrice = document.getElementById("modal-base-price");
 const modalAddonWrap = document.getElementById("modal-addon-wrap");
-const modalAddonCheckbox = document.getElementById("modal-addon-checkbox");
-const modalAddonPriceEl = document.getElementById("modal-addon-price");
-const modalAddonStockInfo = document.getElementById("modal-addon-stock-info");
+const modalAddonOptionsEl = document.getElementById("modal-addon-options");
 const qtyMinusBtn = document.getElementById("qty-minus");
 const qtyPlusBtn = document.getElementById("qty-plus");
 const qtyValueEl = document.getElementById("qty-value");
@@ -478,8 +488,107 @@ const modalAddToCartBtn = document.getElementById("modal-add-to-cart");
 
 let activeProductId = null;
 let activeQty = 1;
+let activeSelectedAddonName = "";
 
 const addButtons = document.querySelectorAll(".add-button");
+
+function renderModalAddonOptions(productId) {
+    const product = PRODUCTS[productId];
+    const addons = getProductAddons(product);
+    if (!modalAddonOptionsEl) return;
+    modalAddonOptionsEl.innerHTML = "";
+
+    if (!product || !product.hasAddon || addons.length === 0) {
+        if (modalAddonWrap) modalAddonWrap.hidden = true;
+        activeSelectedAddonName = "";
+        return;
+    }
+
+    if (modalAddonWrap) modalAddonWrap.hidden = false;
+
+    const options = [
+        {
+            addonName: "",
+            label: "Original (Tanpa Add-on)",
+            priceDelta: 0,
+            stockKey: productId
+        },
+        ...addons.map((a) => ({
+            addonName: a.name,
+            label: a.name,
+            priceDelta: a.price,
+            stockKey: `${productId}||${a.name}`
+        }))
+    ];
+
+    const firstAvailable = options.find((opt) => getStockInfo(opt.stockKey).status !== "out");
+    activeSelectedAddonName = firstAvailable ? firstAvailable.addonName : "";
+
+    options.forEach((opt) => {
+        const optStock = getStockInfo(opt.stockKey);
+        const isOut = optStock.status === "out";
+        const isSelected = opt.addonName === activeSelectedAddonName;
+
+        const card = document.createElement("label");
+        card.className = "addon-option-card";
+        if (isSelected) card.classList.add("selected");
+        if (isOut) card.classList.add("is-disabled");
+
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "modal-addon-option";
+        radio.value = opt.addonName;
+        radio.checked = isSelected;
+        radio.disabled = isOut;
+
+        radio.addEventListener("change", () => {
+            if (!radio.checked) return;
+            activeSelectedAddonName = opt.addonName;
+            const allCards = modalAddonOptionsEl.querySelectorAll(".addon-option-card");
+            allCards.forEach((c) => c.classList.remove("selected"));
+            card.classList.add("selected");
+            updateModalSubtotal();
+        });
+
+        const body = document.createElement("span");
+        body.className = "addon-option-body";
+
+        const top = document.createElement("span");
+        top.className = "addon-option-top";
+
+        const nameEl = document.createElement("span");
+        nameEl.className = "addon-option-name";
+        nameEl.textContent = opt.label;
+
+        const priceEl = document.createElement("span");
+        priceEl.className = "addon-option-price";
+        priceEl.textContent = opt.priceDelta > 0
+            ? `+${formatRupiah(opt.priceDelta)}`
+            : "Harga dasar";
+
+        top.appendChild(nameEl);
+        top.appendChild(priceEl);
+
+        const stockEl = document.createElement("span");
+        stockEl.className = "addon-option-stock";
+        if (isOut) {
+            stockEl.classList.add("out");
+            stockEl.textContent = "Stok habis";
+        } else if (optStock.status === "low") {
+            stockEl.classList.add("low");
+            stockEl.textContent = `Sisa ${optStock.stock} pcs — terbatas!`;
+        } else {
+            stockEl.textContent = `Sisa ${optStock.stock} pcs`;
+        }
+
+        body.appendChild(top);
+        body.appendChild(stockEl);
+
+        card.appendChild(radio);
+        card.appendChild(body);
+        modalAddonOptionsEl.appendChild(card);
+    });
+}
 
 function openProductModal(productId) {
     const product = PRODUCTS[productId];
@@ -487,6 +596,7 @@ function openProductModal(productId) {
 
     activeProductId = productId;
     activeQty = 1;
+    activeSelectedAddonName = "";
 
     modalImg.src = product.image;
     modalImg.alt = product.name;
@@ -495,38 +605,8 @@ function openProductModal(productId) {
     modalDescription.innerText = product.description;
     modalBasePrice.innerText = formatRupiah(product.price);
     qtyValueEl.innerText = activeQty;
-    modalAddonCheckbox.checked = false;
 
-    if (product.hasAddon) {
-        modalAddonWrap.hidden = false;
-        modalAddonPriceEl.innerText = formatRupiah(product.addonPrice);
-
-        // Tampilkan stok addon
-        const addonKey = `${productId}||${product.addonName}`;
-        const addonInfo = stockData[addonKey] || { status: "out", stock: 0 };
-
-        if (modalAddonStockInfo) {
-            modalAddonStockInfo.classList.remove("available", "low", "out");
-
-            if (addonInfo.status === "out") {
-                modalAddonStockInfo.innerText = "Addon habis";
-                modalAddonStockInfo.classList.add("out");
-                modalAddonCheckbox.disabled = true;
-                modalAddonCheckbox.checked = false;
-            } else if (addonInfo.status === "low") {
-                modalAddonStockInfo.innerText = `Sisa addon : ${addonInfo.stock} pcs — terbatas!`;
-                modalAddonStockInfo.classList.add("low");
-                modalAddonCheckbox.disabled = false;
-            } else {
-                modalAddonStockInfo.innerText = `Sisa addon : ${addonInfo.stock} pcs`;
-                modalAddonStockInfo.classList.add("available");
-                modalAddonCheckbox.disabled = false;
-            }
-        }
-    } else {
-        modalAddonWrap.hidden = true;
-    }
-
+    renderModalAddonOptions(productId);
     updateModalSubtotal();
     if (productModal) productModal.classList.add("active");
 }
@@ -534,19 +614,26 @@ function openProductModal(productId) {
 function closeProductModal() {
     if (productModal) productModal.classList.remove("active");
     activeProductId = null;
+    activeSelectedAddonName = "";
 }
 
 function updateModalSubtotal() {
     const product = PRODUCTS[activeProductId];
     if (!product) return;
 
-    let unitPrice = product.price;
-    if (product.hasAddon && modalAddonCheckbox.checked) {
-        unitPrice += product.addonPrice;
-    }
+    const selectedAddon = getSelectedModalAddon(product);
+    const unitPrice = product.price + (selectedAddon ? selectedAddon.price : 0);
 
     const subtotal = unitPrice * activeQty;
     modalSubtotalEl.innerText = formatRupiah(subtotal);
+
+    const selectedStockKey = selectedAddon
+        ? `${activeProductId}||${selectedAddon.name}`
+        : activeProductId;
+    const selInfo = getStockInfo(selectedStockKey);
+    if (modalAddToCartBtn) {
+        modalAddToCartBtn.disabled = selInfo.status === "out";
+    }
 }
 
 addButtons.forEach((button) => {
@@ -556,18 +643,9 @@ addButtons.forEach((button) => {
         if (!productId) return;
 
         const info = getStockInfo(productId);
-        const product = PRODUCTS[productId];
+        const addonAvailable = hasAnyAvailableAddon(productId);
 
-        // Cek apakah produk ini punya addon yang masih tersedia
-        let addonAvailable = false;
-
-        if (product && product.hasAddon && product.addonName) {
-            const addonKey = `${productId}||${product.addonName}`;
-            const addonInfo = stockData[addonKey] || { status: "out", stock: 0 };
-            addonAvailable = addonInfo.status !== "out";
-        }
-
-        // Block cuma kalau POLOS habis DAN addon habis (atau gak punya addon)
+        // Block cuma kalau POLOS habis DAN semua addon habis (atau gak punya addon)
         if (info.status === "out" && !addonAvailable) {
             alert("Stok produk ini sedang habis. Coba lagi nanti ya!");
             return;
@@ -603,17 +681,21 @@ if (qtyPlusBtn) {
     });
 }
 
-if (modalAddonCheckbox) {
-    modalAddonCheckbox.addEventListener("change", updateModalSubtotal);
-}
-
 if (modalAddToCartBtn) {
     modalAddToCartBtn.addEventListener("click", () => {
         const product = PRODUCTS[activeProductId];
         if (!product) return;
 
-        const addonSelected = product.hasAddon && modalAddonCheckbox.checked;
-        const key = activeProductId + (addonSelected ? "-addon" : "");
+        const selectedAddon = getSelectedModalAddon(product);
+        const selectedStockKey = selectedAddon
+            ? `${activeProductId}||${selectedAddon.name}`
+            : activeProductId;
+        if (getStockInfo(selectedStockKey).status === "out") {
+            alert("Stok varian ini sedang habis. Pilih varian lain ya!");
+            return;
+        }
+
+        const key = selectedAddon ? `${activeProductId}||${selectedAddon.name}` : activeProductId;
 
         const existing = cart.find((item) => item.key === key);
 
@@ -626,8 +708,8 @@ if (modalAddToCartBtn) {
                 name: product.name,
                 image: product.image,
                 price: product.price,
-                addonName: addonSelected ? product.addonName : null,
-                addonPrice: addonSelected ? product.addonPrice : 0,
+                addonName: selectedAddon ? selectedAddon.name : null,
+                addonPrice: selectedAddon ? selectedAddon.price : 0,
                 quantity: activeQty
             });
         }

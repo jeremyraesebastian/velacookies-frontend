@@ -305,7 +305,9 @@ const DEFAULT_SKU_HPP_CATALOG = [
     { productId: "chocochip", addonName: "", skuKey: "chocochip", displayName: "Velaclassic Chocochip", sellPrice: 12000, hppUnit: 6000 },
     { productId: "biscoff", addonName: "", skuKey: "biscoff", displayName: "Vela Lotus Biscoff", sellPrice: 15000, hppUnit: 6000 },
     { productId: "scoopable", addonName: "", skuKey: "scoopable", displayName: "Scoopable Nutella Cookies", sellPrice: 28000, hppUnit: 15000 },
-    { productId: "scoopable", addonName: "Strawberry + Extra Nutella", skuKey: "scoopable||Strawberry + Extra Nutella", displayName: "Scoopable Nutella Cookies (+ Strawberry + Extra Nutella)", sellPrice: 36000, hppUnit: 20000 },
+    { productId: "scoopable", addonName: "Extra Nutella", skuKey: "scoopable||Extra Nutella", displayName: "Scoopable Nutella Cookies (+ Extra Nutella)", sellPrice: 33000, hppUnit: 17500 },
+    { productId: "scoopable", addonName: "Extra Strawberry", skuKey: "scoopable||Extra Strawberry", displayName: "Scoopable Nutella Cookies (+ Extra Strawberry)", sellPrice: 33000, hppUnit: 17500 },
+    { productId: "scoopable", addonName: "Strawberry + Extra Nutella", skuKey: "scoopable||Strawberry + Extra Nutella", displayName: "Scoopable Nutella Cookies (+ Strawberry + Extra Nutella)", sellPrice: 38000, hppUnit: 20000 },
     { productId: "nutella-tin", addonName: "", skuKey: "nutella-tin", displayName: "Cookie Nutella Tin", sellPrice: 80000, hppUnit: 54500 },
     { productId: "nutella-tin", addonName: "Strawberry + Extra Nutella", skuKey: "nutella-tin||Strawberry + Extra Nutella", displayName: "Cookie Nutella Tin (+ Strawberry + Extra Nutella)", sellPrice: 95000, hppUnit: 64500 }
 ];
@@ -3444,7 +3446,9 @@ const SKU_PRICES = {
     "chocochip||": 12000,
     "biscoff||": 15000,
     "scoopable||": 28000,
-    "scoopable||Strawberry + Extra Nutella": 36000,
+    "scoopable||Extra Nutella": 33000,
+    "scoopable||Extra Strawberry": 33000,
+    "scoopable||Strawberry + Extra Nutella": 38000,
     "nutella-tin||": 80000,
     "nutella-tin||Strawberry + Extra Nutella": 95000
 };
@@ -3453,7 +3457,10 @@ function getSkuPrice(item) {
     const key = `${item.productId || ""}||${item.addonName || ""}`;
     if (SKU_PRICES[key]) return SKU_PRICES[key];
     if (item.productId === "nutella-tin") return item.addonName ? 95000 : 80000;
-    if (item.productId === "scoopable") return item.addonName ? 36000 : 28000;
+    if (item.productId === "scoopable") {
+        if (!item.addonName) return 28000;
+        return item.addonName === "Strawberry + Extra Nutella" ? 38000 : 33000;
+    }
     if (item.productId === "biscoff") return 15000;
     return 12000;
 }
@@ -4158,7 +4165,7 @@ async function exportFinanceExcel(overrideGranularity = null, overrideValue = nu
 
         ws1.columns = [{ width: 32 }, { width: 38 }, { width: 16 }, { width: 20 }];
 
-        /* SHEET 2: DETAIL PER VARIAN (6 SKU) */
+        /* SHEET 2: DETAIL PER VARIAN (8 SKU) */
         const ws2 = wb.addWorksheet("Detail per Varian", {
             properties: { tabColor: { argb: COLOR.green } },
             views: [{ showGridLines: false }]
@@ -5751,7 +5758,7 @@ if (settingsQrisImage) {
     });
 }
 
-/* HPP per Varian 6 SKU (/api/admin/finance/sku-hpp) */
+/* HPP per Varian 8 SKU (/api/admin/finance/sku-hpp) */
 const skuHppForm = document.getElementById("sku-hpp-form");
 const skuHppTbody = document.getElementById("sku-hpp-tbody");
 const skuHppStatusEl = document.getElementById("sku-hpp-status");
@@ -7973,7 +7980,7 @@ function renderSkuWeightsTable(rows) {
     if (!tbody) return;
     cachedSkuWeightsList = Array.isArray(rows) ? rows : [];
     if (cachedSkuWeightsList.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="4" class="empty-state-sm">Memuat data 6 SKU...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="4" class="empty-state-sm">Memuat data 8 SKU...</td></tr>`;
         return;
     }
     const readOnlyAttr = isInvestorRole() ? "disabled" : "";
