@@ -588,6 +588,15 @@ function escapeHtml(text) {
         .replace(/'/g, "&#039;");
 }
 
+function sanitizeMediaHref(rawUrl) {
+    const str = String(rawUrl ?? "").trim();
+    if (!str) return "";
+    if (/^https?:\/\//i.test(str) || /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,/i.test(str)) {
+        return escapeHtml(str);
+    }
+    return "";
+}
+
 const ADMIN_COPY_SVG = `<svg class="copy-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const ADMIN_CHECK_SVG = `<svg class="copy-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
 const ADMIN_SPINNER_SVG = `<svg class="btn-spinner-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></svg>`;
@@ -4960,8 +4969,9 @@ function renderWaMessages(messages) {
     waMessagesViewport.innerHTML = messages.map((m) => {
         const senderRole = m.sender === "customer" ? "customer" : m.sender === "admin" ? "admin" : "bot";
         const senderLabel = senderRole === "customer" ? "Pelanggan" : senderRole === "admin" ? "Admin Velacookies" : "Bot AI Velacookies";
-        const mediaHtml = m.mediaUrl
-            ? `<img src="${escapeHtml(m.mediaUrl)}" alt="Bukti Transfer" class="wa-bubble-media">`
+        const safeMediaSrc = sanitizeMediaHref(m.mediaUrl);
+        const mediaHtml = safeMediaSrc
+            ? `<img src="${safeMediaSrc}" alt="Bukti Transfer" class="wa-bubble-media">`
             : "";
 
         let aiMetaChipHtml = "";
@@ -5002,7 +5012,11 @@ function renderProofIntoLazySlots(orderId, proofUrl) {
     document.querySelectorAll(".proof-lazy-slot").forEach((slot) => {
         if ((slot.dataset.proofOrderId || "").toUpperCase() !== orderId.toUpperCase()) return;
         const compact = slot.dataset.compact === "1";
-        const safeUrl = escapeHtml(proofUrl);
+        const safeUrl = sanitizeMediaHref(proofUrl);
+        if (!safeUrl) {
+            slot.innerHTML = `<span class="text-muted-sm">Format bukti pembayaran tidak didukung untuk pratinjau.</span>`;
+            return;
+        }
         slot.outerHTML = `<a href="${safeUrl}" target="_blank" rel="noopener" title="Klik untuk lihat ukuran penuh"><img src="${safeUrl}" alt="Struk Pembayaran" class="wa-proof-preview-img" style="margin-top:8px;max-height:${compact ? "180px" : "260px"};width:auto;max-width:100%;border-radius:8px;display:block;"></a>`;
     });
 }
@@ -5169,11 +5183,14 @@ function buildAdminReceiptAnalysisBoxHtml(order, compact = false) {
         </div>
     ` : "";
 
-    const proofSlotHtml = proofUrl
-        ? `<a href="${escapeHtml(proofUrl)}" target="_blank" rel="noopener" title="Klik untuk lihat ukuran penuh"><img src="${escapeHtml(proofUrl)}" alt="Struk Pembayaran" class="wa-proof-preview-img" style="margin-top:8px;max-height:${compact ? "180px" : "260px"};width:auto;max-width:100%;border-radius:8px;display:block;"></a>`
-        : hasProof && order && order.orderId
-            ? `<div class="proof-lazy-slot" data-proof-order-id="${escapeHtml(order.orderId)}" data-compact="${compact ? "1" : "0"}" style="margin-top:8px;padding:10px;border-radius:8px;border:1px dashed var(--surface-border);"><span class="text-muted-sm">Memuat gambar bukti pembayaran...</span></div>`
-            : "";
+    const safeProofHref = sanitizeMediaHref(proofUrl);
+    const proofSlotHtml = safeProofHref
+        ? `<a href="${safeProofHref}" target="_blank" rel="noopener" title="Klik untuk lihat ukuran penuh"><img src="${safeProofHref}" alt="Struk Pembayaran" class="wa-proof-preview-img" style="margin-top:8px;max-height:${compact ? "180px" : "260px"};width:auto;max-width:100%;border-radius:8px;display:block;"></a>`
+        : proofUrl
+            ? `<div style="margin-top:8px;padding:10px;border-radius:8px;border:1px dashed var(--surface-border);"><span class="text-muted-sm">Format bukti pembayaran tidak didukung untuk pratinjau.</span></div>`
+            : hasProof && order && order.orderId
+                ? `<div class="proof-lazy-slot" data-proof-order-id="${escapeHtml(order.orderId)}" data-compact="${compact ? "1" : "0"}" style="margin-top:8px;padding:10px;border-radius:8px;border:1px dashed var(--surface-border);"><span class="text-muted-sm">Memuat gambar bukti pembayaran...</span></div>`
+                : "";
 
     const reanalyzeBtnHtml = (!isInvestorRole() && hasProof && order && order.orderId)
         ? `<div style="margin-top:8px;display:flex;justify-content:flex-end;"><button type="button" class="btn-outline-sm reanalyze-proof-btn" data-order-id="${escapeHtml(order.orderId)}">Analisa Ulang AI</button></div>`

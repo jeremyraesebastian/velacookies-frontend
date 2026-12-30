@@ -769,14 +769,14 @@ function renderCart() {
         total += lineSubtotal;
 
         html += `
-            <div class="cart-item" data-key="${item.key}">
-                <img src="${item.image}" alt="${item.name}">
+            <div class="cart-item" data-key="${escapeShippingHtml(item.key)}">
+                <img src="${escapeShippingHtml(item.image)}" alt="${escapeShippingHtml(item.name)}">
                 <div class="cart-item-info">
-                    <p class="cart-item-name">${item.name}</p>
-                    ${item.addonName ? `<p class="cart-item-addon">+ ${item.addonName}</p>` : ""}
+                    <p class="cart-item-name">${escapeShippingHtml(item.name)}</p>
+                    ${item.addonName ? `<p class="cart-item-addon">+ ${escapeShippingHtml(item.addonName)}</p>` : ""}
                     <div class="cart-item-qty">
                         <button type="button" class="cart-qty-minus">-</button>
-                        <span>${item.quantity}</span>
+                        <span>${Number(item.quantity) || 0}</span>
                         <button type="button" class="cart-qty-plus">+</button>
                     </div>
                 </div>
