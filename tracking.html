@@ -3,29 +3,46 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Lacak Pesanan — VelaCookies</title>
+    <title>Lacak Pengiriman — VelaCookies</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <link rel="stylesheet" href="tracking.css?v=20261125b">
+    <link rel="stylesheet" href="tracking.css?v=20261230b">
 </head>
-<body>
+<body class="tracking-body">
     <header class="tracking-header">
         <div class="tracking-header-inner">
             <a href="index.html" class="tracking-brand">
-                <span class="tracking-brand-mark">V</span>
-                <div>
-                    <strong>VelaCookies</strong>
-                    <span>Pelacakan Pengiriman Resmi</span>
+                <img src="images/logo.png" alt="Velacookies" class="tracking-brand-logo">
+                <div class="tracking-brand-copy">
+                    <strong>Pelacakan Pengiriman Resmi</strong>
+                    <span>Khusus pengiriman kurir (GoSend, Grab, JNE)</span>
                 </div>
             </a>
-            <a href="index.html" class="tracking-back-link">&larr; Kembali ke Etalase</a>
+            <a href="index.html" class="tracking-back-link">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5"></path>
+                    <path d="M12 19l-7-7 7-7"></path>
+                </svg>
+                <span class="back-label-full">Kembali ke Etalase</span>
+                <span class="back-label-short">Etalase</span>
+            </a>
         </div>
     </header>
 
     <main class="tracking-main">
-        <section class="tracking-card" id="tracking-lookup-card">
+        <section class="tracking-card tracking-lookup-card" id="tracking-lookup-card">
             <div class="tracking-card-intro">
-                <h1>Lacak Status &amp; Peta Rute Paket</h1>
-                <p>Masukkan Kode Pesanan serta 4 digit terakhir nomor WhatsApp yang Anda gunakan saat checkout untuk melindungi privasi pengiriman Anda.</p>
+                <span class="tracking-kicker">VERIFIKASI PRIVASI PELACAKAN</span>
+                <h1>Lacak Status &amp; Peta Rute Ekspedisi</h1>
+                <p>Khusus pesanan pengiriman kurir (GoSend, Grab, atau JNE) yang sudah lunas. Masukkan Kode Pesanan serta 4 digit terakhir nomor WhatsApp saat checkout.</p>
+            </div>
+
+            <div class="tracking-prefill-note" id="tracking-prefill-note" hidden>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <path d="M12 16v-4"></path>
+                    <path d="M12 8h.01"></path>
+                </svg>
+                <span>Kode pesanan terisi otomatis dari tautan Anda. Lengkapi 4 digit terakhir nomor WhatsApp untuk membuka pelacakan.</span>
             </div>
 
             <form id="tracking-lookup-form" class="tracking-form" novalidate>
@@ -34,7 +51,7 @@
                     <input
                         type="text"
                         id="tracking-order-input"
-                        placeholder="Contoh: VC1-001"
+                        placeholder="Contoh: VC15-018"
                         autocomplete="off"
                         required
                     >
@@ -52,19 +69,52 @@
                     >
                 </div>
                 <button type="submit" id="tracking-submit-btn" class="tracking-primary-btn">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="11" cy="11" r="8"></circle>
-                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        <path d="M21 21l-4.35-4.35"></path>
                     </svg>
-                    Lacak Paket
+                    <span>Lacak Paket</span>
                 </button>
             </form>
 
-            <div class="tracking-error-box" id="tracking-error-box" hidden></div>
+            <div class="tracking-error-box" id="tracking-error-box" role="alert" aria-live="polite" hidden></div>
+
+            <div class="tracking-privacy-strip">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+                <p>Verifikasi 4 digit WhatsApp menjaga privasi alamat tujuan dan riwayat pengiriman agar hanya dapat diakses pemesan resmi.</p>
+            </div>
         </section>
 
         <section id="tracking-result-section" class="tracking-result-section" hidden>
-            <div class="tracking-card">
+            <div class="tracking-compact-bar" id="tracking-compact-bar">
+                <div class="tracking-compact-meta">
+                    <span class="compact-label">Pesanan Aktif:</span>
+                    <span class="tracking-active-chip" id="tracking-active-chip">-</span>
+                    <span class="tracking-last-checked" id="tracking-last-checked">Diperbarui -</span>
+                </div>
+                <div class="tracking-compact-actions">
+                    <button type="button" id="tracking-refresh-btn" class="tracking-ghost-btn">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M23 4v6h-6"></path>
+                            <path d="M1 20v-6h6"></path>
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"></path>
+                            <path d="M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                        </svg>
+                        <span class="btn-label-full">Muat Ulang Status</span>
+                        <span class="btn-label-short">Segarkan</span>
+                    </button>
+                    <button type="button" id="tracking-change-order-btn" class="tracking-ghost-btn muted">
+                        <span class="btn-label-full">Lacak Pesanan Lain</span>
+                        <span class="btn-label-short">Ganti</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="tracking-error-box tracking-refresh-error" id="tracking-refresh-error" role="alert" aria-live="polite" hidden></div>
+
+            <div class="tracking-card tracking-hero-card">
                 <div class="tracking-result-head">
                     <div>
                         <span class="tracking-kicker">PESANAN TERVERIFIKASI</span>
@@ -72,89 +122,178 @@
                         <p class="tracking-sub" id="tracking-res-customer">-</p>
                     </div>
                     <div class="tracking-head-badges">
-                        <span class="tracking-status-pill" id="tracking-res-status-badge">-</span>
-                        <span class="tracking-cold-pill" id="tracking-res-cold-badge" hidden>Cold Storage / Ice Gel</span>
+                        <span class="tracking-status-pill" id="tracking-res-status-badge">
+                            <i class="pill-dot" aria-hidden="true"></i>
+                            <span class="pill-text">-</span>
+                        </span>
+                        <span class="tracking-cold-pill" id="tracking-res-cold-badge" hidden>
+                            <i class="pill-dot" aria-hidden="true"></i>
+                            <span>Cold Storage · Thermal Pouch &amp; Ice Gel</span>
+                        </span>
                     </div>
                 </div>
 
                 <ol class="tracking-steps" id="tracking-progress-bar">
-                    <li class="tracking-step" id="tracking-step-1">
-                        <span class="step-dot">1</span>
-                        <div>
-                            <strong>Pembayaran Lunas</strong>
-                            <span>Masuk Batch PO</span>
+                    <li class="tracking-step" id="tracking-step-1" data-short="Lunas">
+                        <span class="step-dot" aria-hidden="true">
+                            <span class="step-num">1</span>
+                            <svg class="step-check-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20 6L9 17l-5-5"></path>
+                            </svg>
+                        </span>
+                        <div class="step-copy">
+                            <strong class="step-title">Pembayaran Lunas</strong>
+                            <span class="step-sub">Masuk Batch PO</span>
+                            <span class="step-short">Lunas</span>
                         </div>
                     </li>
-                    <li class="tracking-step" id="tracking-step-2">
-                        <span class="step-dot">2</span>
-                        <div>
-                            <strong>Resi Terbit &amp; Kemas</strong>
-                            <span>Hari Produksi PO</span>
+                    <li class="step-connector" id="tracking-conn-1" aria-hidden="true"></li>
+                    <li class="tracking-step" id="tracking-step-2" data-short="Resi">
+                        <span class="step-dot" aria-hidden="true">
+                            <span class="step-num">2</span>
+                            <svg class="step-check-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20 6L9 17l-5-5"></path>
+                            </svg>
+                        </span>
+                        <div class="step-copy">
+                            <strong class="step-title">Resi Terbit &amp; Kemas</strong>
+                            <span class="step-sub">Hari Produksi PO</span>
+                            <span class="step-short">Resi</span>
                         </div>
                     </li>
-                    <li class="tracking-step" id="tracking-step-3">
-                        <span class="step-dot">3</span>
-                        <div>
-                            <strong>Dalam Perjalanan</strong>
-                            <span>Menuju Alamat Anda</span>
+                    <li class="step-connector" id="tracking-conn-2" aria-hidden="true"></li>
+                    <li class="tracking-step" id="tracking-step-3" data-short="Diantar">
+                        <span class="step-dot" aria-hidden="true">
+                            <span class="step-num">3</span>
+                            <svg class="step-check-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20 6L9 17l-5-5"></path>
+                            </svg>
+                        </span>
+                        <div class="step-copy">
+                            <strong class="step-title">Dalam Perjalanan</strong>
+                            <span class="step-sub">Menuju Tujuan</span>
+                            <span class="step-short">Diantar</span>
                         </div>
                     </li>
-                    <li class="tracking-step" id="tracking-step-4">
-                        <span class="step-dot">4</span>
-                        <div>
-                            <strong>Paket Tiba</strong>
-                            <span>Diterima Tujuan</span>
+                    <li class="step-connector" id="tracking-conn-3" aria-hidden="true"></li>
+                    <li class="tracking-step" id="tracking-step-4" data-short="Tiba">
+                        <span class="step-dot" aria-hidden="true">
+                            <span class="step-num">4</span>
+                            <svg class="step-check-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20 6L9 17l-5-5"></path>
+                            </svg>
+                        </span>
+                        <div class="step-copy">
+                            <strong class="step-title">Paket Tiba</strong>
+                            <span class="step-sub">Diterima Tujuan</span>
+                            <span class="step-short">Tiba</span>
                         </div>
                     </li>
                 </ol>
+            </div>
 
-                <div class="tracking-meta-grid">
-                    <div class="tracking-meta-box">
-                        <span>Kurir &amp; Layanan</span>
-                        <strong id="tracking-courier-val">-</strong>
-                    </div>
-                    <div class="tracking-meta-box">
-                        <span>Nomor Resi</span>
-                        <div class="waybill-row">
-                            <strong id="tracking-waybill-val">-</strong>
-                            <button type="button" id="tracking-copy-waybill-btn" class="tracking-copy-btn" hidden>Salin</button>
+            <div class="tracking-bento">
+                <div class="tracking-col-main">
+                    <div class="tracking-card tracking-spec-card">
+                        <div class="tracking-waybill-box" id="tracking-waybill-box">
+                            <div class="waybill-info">
+                                <span class="waybill-kicker">NOMOR RESI RESMI KURIR</span>
+                                <strong id="tracking-waybill-val">-</strong>
+                            </div>
+                            <div class="waybill-actions">
+                                <button type="button" id="tracking-copy-waybill-btn" class="tracking-copy-btn" hidden>
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                    </svg>
+                                    <span>Salin Resi</span>
+                                </button>
+                                <small id="tracking-copy-feedback" class="sr-only" aria-live="polite" hidden>Resi disalin</small>
+                            </div>
                         </div>
-                        <small id="tracking-copy-feedback" class="copy-feedback" hidden>Resi disalin</small>
+
+                        <div class="tracking-meta-grid">
+                            <div class="tracking-meta-box">
+                                <span>Kurir &amp; Layanan</span>
+                                <strong id="tracking-courier-val">-</strong>
+                            </div>
+                            <div class="tracking-meta-box">
+                                <span>Estimasi Tiba</span>
+                                <strong id="tracking-etd-val">-</strong>
+                            </div>
+                            <div class="tracking-meta-box full">
+                                <span>Area Tujuan (Privasi Terjaga)</span>
+                                <strong id="tracking-dest-area-val">-</strong>
+                            </div>
+                        </div>
                     </div>
-                    <div class="tracking-meta-box">
-                        <span>Area Tujuan (Privasi Terjaga)</span>
-                        <strong id="tracking-dest-area-val">-</strong>
-                    </div>
-                    <div class="tracking-meta-box">
-                        <span>Estimasi Tiba</span>
-                        <strong id="tracking-etd-val">-</strong>
+
+                    <div class="tracking-card" id="tracking-map-card">
+                        <div class="tracking-map-header">
+                            <div>
+                                <h3 class="tracking-section-title">Peta Rute Perjalanan Paket</h3>
+                                <p class="tracking-sub" id="tracking-map-route-summary">Jejak kota transit diperbarui langsung dari pembaruan resi kurir resmi.</p>
+                            </div>
+                            <button type="button" id="tracking-recenter-map-btn" class="tracking-ghost-btn compact" hidden>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="9"></circle>
+                                    <path d="M12 3v3"></path>
+                                    <path d="M12 18v3"></path>
+                                    <path d="M3 12h3"></path>
+                                    <path d="M18 12h3"></path>
+                                </svg>
+                                <span>Pusatkan Rute</span>
+                            </button>
+                        </div>
+
+                        <div class="tracking-map-legend">
+                            <span><i class="legend-line solid" aria-hidden="true"></i> Jalur Dilewati</span>
+                            <span><i class="legend-line dashed" aria-hidden="true"></i> Menuju Tujuan</span>
+                        </div>
+
+                        <div id="tracking-map" class="tracking-map"></div>
+                        <p id="tracking-map-fallback-note" class="tracking-map-fallback-note" hidden></p>
                     </div>
                 </div>
-            </div>
 
-            <div class="tracking-card" id="tracking-map-card">
-                <div class="tracking-map-header">
-                    <div>
-                        <h3 class="tracking-section-title">Peta Rute Perjalanan Paket</h3>
-                        <p class="tracking-sub">Jejak kota transit diperbarui langsung dari pembaruan resi kurir resmi.</p>
+                <div class="tracking-col-side">
+                    <div class="tracking-card" id="tracking-timeline-card">
+                        <div class="tracking-timeline-head">
+                            <h3 class="tracking-section-title">Riwayat Perjalanan Paket</h3>
+                            <span class="tracking-count-pill" id="tracking-timeline-count">0 Pembaruan</span>
+                        </div>
+                        <ul class="tracking-timeline-list" id="tracking-timeline-list"></ul>
                     </div>
-                    <div class="tracking-map-legend" id="tracking-map-legend">
-                        <span><i class="legend-line solid"></i> Jalur Dilewati</span>
-                        <span><i class="legend-line dashed"></i> Menuju Tujuan</span>
+
+                    <div class="tracking-card tracking-support-card">
+                        <div class="tracking-support-privacy">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                            </svg>
+                            <p>Alamat jalan lengkap dan nomor telepon disamarkan secara otomatis demi melindungi privasi penerima.</p>
+                        </div>
+                        <div class="tracking-support-actions">
+                            <button type="button" id="tracking-copy-link-btn" class="tracking-outline-pill-btn">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                                </svg>
+                                <span>Salin Link Lacak</span>
+                            </button>
+                            <a id="tracking-wa-help-btn" href="https://wa.me/6285117122454" target="_blank" rel="noopener" class="tracking-primary-pill-btn">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+                                </svg>
+                                <span>Tanya Admin WA</span>
+                            </a>
+                        </div>
                     </div>
                 </div>
-                <div id="tracking-map" class="tracking-map"></div>
-                <p id="tracking-map-fallback-note" class="tracking-map-fallback-note" hidden></p>
-            </div>
-
-            <div class="tracking-card" id="tracking-timeline-card">
-                <h3 class="tracking-section-title">Riwayat Perjalanan Paket</h3>
-                <ul class="tracking-timeline-list" id="tracking-timeline-list"></ul>
             </div>
         </section>
     </main>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="tracking.js?v=20261128a"></script>
+    <script src="tracking.js?v=20261230b"></script>
 </body>
 </html>
